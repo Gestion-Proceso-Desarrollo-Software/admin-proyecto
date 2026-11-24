@@ -1,0 +1,35 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - "alerts.yml"
+
+scrape_configs:
+  # 1. Monitoreo en la Nube (Railway HTTPS)
+  - job_name: "railway-api-gestor-backend"
+    metrics_path: "/actuator/prometheus"
+    scheme: https
+    static_configs:
+      - targets: ["api-gestor-backend-production.up.railway.app"]
+        labels:
+          environment: "railway-cloud"
+          service: "Ejercicio5MyAPIGestor"
+
+  - job_name: "railway-web-gestor-frontend"
+    metrics_path: "/actuator/prometheus"
+    scheme: https
+    static_configs:
+      - targets: ["web-gestor-frontend-production.up.railway.app"]
+        labels:
+          environment: "railway-cloud"
+          service: "Ejercicio5Cliente"
+
+  # 2. Monitoreo Local (Fallback para pruebas en aula)
+  - job_name: "local-microservices"
+    metrics_path: "/actuator/prometheus"
+    scheme: http
+    static_configs:
+      - targets: ["host.docker.internal:8081", "host.docker.internal:8080"]
+        labels:
+          environment: "local"

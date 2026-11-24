@@ -1,0 +1,62 @@
+---
+- name: Smoke Tests y Verificacion Post-Despliegue en Railway Cloud
+  hosts: local_devops
+  gather_facts: false
+
+  tasks:
+    - name: 1. Verificar Healthcheck Actuator del Backend (Ejercicio5MyAPIGestor)
+      ansible.builtin.uri:
+        url: "{{ railway_backend_url }}/actuator/health"
+        method: GET
+        return_content: true
+        status_code: 200
+      register: backend_health
+      retries: 5
+      delay: 10
+      until: backend_health.status == 200
+
+    - name: 2. Validar que el estado del Backend sea UP
+      ansible.builtin.assert:
+        that:
+          - "'\"status\":\"UP\"' in backend_health.content"
+        fail_msg: "El Backend en Railway no reporta estado UP"
+        success_msg: "Backend Ejercicio5MyAPIGestor saludable (UP)"
+
+    - name: 3. Verificar endpoint Prometheus del Backend
+      ansible.builtin.uri:
+        url: "{{ railway_backend_url }}/actuator/prometheus"
+        method: GET
+        status_code: 200
+
+    - name: 4. Smoke Test API Real - POST /buscarProyectos en Backend
+      ansible.builtin.uri:
+        url: "{{ railway_backend_url }}/buscarProyectos"
+        method: POST
+        headers:
+          Content-Type: "application/json"
+        status_code: 200
+      register: proyectos_api
+
+    - name: 5. Verificar Healthcheck Actuator del Frontend (Ejercicio5Cliente)
+      ansible.builtin.uri:
+        url: "{{ railway_frontend_url }}/actuator/health"
+        method: GET
+        return_content: true
+        status_code: 200
+      register: frontend_health
+
+    - name: 6. Smoke Test UI Real - GET /login en Frontend Thymeleaf
+      ansible.builtin.uri:
+        url: "{{ railway_frontend_url }}/login"
+        method: GET
+        return_content: true
+        status_code: 200
+      register: login_page
+
+    - name: 7. Resumen de verificacion Cloud
+      ansible.builtin.debug:
+        msg:
+          - "Backend Health: {{ backend_health.json.status }}"
+          - "Frontend Health: {{ frontend_health.json.status }}"
+          - "HTTP /buscarProyectos: {{ proyectos_api.status }}"
+          - "HTTP /login: {{ login_page.status }}"

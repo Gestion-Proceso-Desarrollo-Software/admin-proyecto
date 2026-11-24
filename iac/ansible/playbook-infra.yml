@@ -1,0 +1,35 @@
+---
+- name: Configuracion Automatizada de Stack DevOps, Monitoreo y Base de Datos
+  hosts: local_devops
+  gather_facts: false
+  vars:
+    db_host: "{{ lookup('env', 'DB_HOST') | default('127.0.0.1', true) }}"
+    db_port: "{{ lookup('env', 'DB_PORT') | default('3306', true) }}"
+    db_user: "{{ lookup('env', 'DB_USER') | default('root', true) }}"
+    db_pass: "{{ lookup('env', 'DB_PASS') | default('linux', true) }}"
+    db_name: "dbgestor"
+
+  tasks:
+    - name: 1. Verificar que Docker este activo en el nodo de control
+      ansible.builtin.command: docker info
+      register: docker_status
+      changed_when: false
+
+    - name: 2. Levantar stack de observabilidad (Prometheus + Grafana)
+      ansible.builtin.command: >
+        docker compose -f ../../docker-compose.monitoring.yml up -d
+      register: monitoring_stack
+      changed_when: "'Started' in monitoring_stack.stderr or 'Created' in monitoring_stack.stderr"
+
+    - name: 3. Verificar existencia del dump SQL real del proyecto
+      ansible.builtin.stat:
+        path: "{{ sql_dump_path }}"
+      register: dump_file
+
+    - name: 4. Importar esquema dump-dbgestor-202406261453.sql de forma idempotente
+      ansible.builtin.shell: >
+        mysql -h {{ db_host }} -P {{ db_port }} -u {{ db_user }} -p"{{ db_pass }}" {{ db_name }} < "{{ sql_dump_path }}"
+      when:
+        - dump_file.stat.exists
+        - lookup('env', 'IMPORT_DB') | default('false', true) == 'true'
+      no_log: true

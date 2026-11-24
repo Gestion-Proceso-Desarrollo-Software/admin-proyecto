@@ -1,0 +1,19 @@
+groups:
+  - name: gestor_proyectos_alerts
+    rules:
+      - alert: MicroservicioCaido
+        expr: up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Microservicio {{ $labels.instance }} fuera de linea"
+          description: "El endpoint /actuator/prometheus de {{ $labels.job }} no responde desde hace 30 segundos."
+
+      - alert: AltaLatenciaHTTPP95
+        expr: histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket[1m])) by (le, job)) > 0.8
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latencia p95 superior a 800ms en {{ $labels.job }}"
