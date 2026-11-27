@@ -6,8 +6,17 @@ terraform {
       source  = "terraform-community-providers/railway"
       version = "~> 0.4.0"
     }
+    docker = {
+      source  = "kreuzwerker/docker"
+      version = "~> 3.0.2"
+    }
   }
 }
 
-# Toma el token automaticamente de la variable de entorno RAILWAY_TOKEN
-provider "railway" {}
+# 1. Proveedor Cloud: Railway (usa RAILWAY_TOKEN o var.railway_token)
+provider "railway" {
+  token = var.railway_token != "" ? var.railway_token : "pending-railway-account-token"
+}
+
+# 2. Proveedor Local/On-Premise: Docker Engine (gestiona Jenkins, SonarQube, Prometheus y Grafana)
+provider "docker" {}

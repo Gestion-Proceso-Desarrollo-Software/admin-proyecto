@@ -1,0 +1,160 @@
+{
+  "dashboard": {
+    "id": null,
+    "uid": "admin-proyectos-railway",
+    "title": "Admin-Proyectos (Railway Cloud) - Spring Boot 3 & JVM Observability",
+    "tags": ["spring-boot", "railway", "devops", "cbtis"],
+    "timezone": "browser",
+    "schemaVersion": 39,
+    "version": 1,
+    "refresh": "5s",
+    "time": {
+      "from": "now-15m",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "Disponibilidad de Microservicios en Railway (up)",
+        "type": "stat",
+        "gridPos": { "h": 5, "w": 8, "x": 0, "y": 0 },
+        "datasource": { "type": "prometheus", "uid": "prometheus-gestor-uid" },
+        "fieldConfig": {
+          "defaults": {
+            "mappings": [
+              { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP (ONLINE)", "color": "green" } } }
+            ],
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "color": "red", "value": null },
+                { "color": "green", "value": 1 }
+              ]
+            }
+          }
+        },
+        "targets": [
+          {
+            "expr": "up{environment=\"railway-cloud\"}",
+            "legendFormat": "{{service}}",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Uso de CPU de Microservicios (%)",
+        "type": "gauge",
+        "gridPos": { "h": 5, "w": 8, "x": 8, "y": 0 },
+        "datasource": { "type": "prometheus", "uid": "prometheus-gestor-uid" },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percentunit",
+            "min": 0,
+            "max": 1,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                { "color": "green", "value": null },
+                { "color": "yellow", "value": 0.6 },
+                { "color": "red", "value": 0.85 }
+              ]
+            }
+          }
+        },
+        "targets": [
+          {
+            "expr": "process_cpu_usage{environment=\"railway-cloud\"}",
+            "legendFormat": "{{application}}",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Pool de Conexiones MariaDB / MySQL (HikariCP Activas vs Idle)",
+        "type": "stat",
+        "gridPos": { "h": 5, "w": 8, "x": 16, "y": 0 },
+        "datasource": { "type": "prometheus", "uid": "prometheus-gestor-uid" },
+        "targets": [
+          {
+            "expr": "hikaricp_connections_active{environment=\"railway-cloud\"}",
+            "legendFormat": "Activas ({{pool}})",
+            "refId": "A"
+          },
+          {
+            "expr": "hikaricp_connections_idle{environment=\"railway-cloud\"}",
+            "legendFormat": "Idle ({{pool}})",
+            "refId": "B"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Tasa de Peticiones HTTP por Segundo (RPS - Impacto k6 / Usuarios)",
+        "type": "timeseries",
+        "gridPos": { "h": 9, "w": 12, "x": 0, "y": 5 },
+        "datasource": { "type": "prometheus", "uid": "prometheus-gestor-uid" },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "reqps",
+            "custom": { "fillOpacity": 20, "lineWidth": 2 }
+          }
+        },
+        "targets": [
+          {
+            "expr": "sum(rate(http_server_requests_seconds_count{environment=\"railway-cloud\"}[1m])) by (application, uri, status)",
+            "legendFormat": "{{application}} | {{uri}} [HTTP {{status}}]",
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "title": "Memoria JVM Heap Utilizada (Bytes)",
+        "type": "timeseries",
+        "gridPos": { "h": 9, "w": 12, "x": 12, "y": 5 },
+        "datasource": { "type": "prometheus", "uid": "prometheus-gestor-uid" },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "bytes",
+            "custom": { "fillOpacity": 20, "lineWidth": 2 }
+          }
+        },
+        "targets": [
+          {
+            "expr": "sum(jvm_memory_used_bytes{environment=\"railway-cloud\", area=\"heap\"}) by (application)",
+            "legendFormat": "Heap Usado - {{application}}",
+            "refId": "A"
+          },
+          {
+            "expr": "sum(jvm_memory_committed_bytes{environment=\"railway-cloud\", area=\"heap\"}) by (application)",
+            "legendFormat": "Heap Committed - {{application}}",
+            "refId": "B"
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "title": "Latencia Media de Respuesta HTTP por Endpoint (ms)",
+        "type": "timeseries",
+        "gridPos": { "h": 8, "w": 24, "x": 0, "y": 14 },
+        "datasource": { "type": "prometheus", "uid": "prometheus-gestor-uid" },
+        "fieldConfig": {
+          "defaults": {
+            "unit": "s",
+            "custom": { "fillOpacity": 15, "lineWidth": 2 }
+          }
+        },
+        "targets": [
+          {
+            "expr": "rate(http_server_requests_seconds_sum{environment=\"railway-cloud\"}[1m]) / rate(http_server_requests_seconds_count{environment=\"railway-cloud\"}[1m])",
+            "legendFormat": "{{application}} - {{uri}}",
+            "refId": "A"
+          }
+        ]
+      }
+    ]
+  },
+  "overwrite": true
+}

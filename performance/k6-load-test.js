@@ -48,9 +48,9 @@ export default function () {
     });
     errorRate.add(!okProyectos);
 
-    const resDetalle = http.get(`${BACKEND_URL}/buscarProyecto?id_proyecto=1`);
+    const resDetalle = http.get(`${BACKEND_URL}/buscarProyecto?id_proyecto=197`);
     check(resDetalle, {
-      'GET /buscarProyecto?id_proyecto=1 responde 200': (r) => r.status === 200,
+      'GET /buscarProyecto?id_proyecto=197 responde 200': (r) => r.status === 200,
     });
   });
 
@@ -60,7 +60,7 @@ export default function () {
       'POST /buscarUsuarios responde HTTP 200': (r) => r.status === 200,
     });
 
-    const payloadTarea = JSON.stringify({ id_proyecto: 1 });
+    const payloadTarea = JSON.stringify({ id_proyecto: 197 });
     const resTareas = http.post(`${BACKEND_URL}/getTarea`, payloadTarea, jsonHeaders);
     check(resTareas, {
       'POST /getTarea responde HTTP 200': (r) => r.status === 200,

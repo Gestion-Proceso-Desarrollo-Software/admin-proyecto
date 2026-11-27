@@ -1,0 +1,227 @@
+{
+    "root_group": {
+        "path": "",
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {
+            "1. Frontend Thymeleaf - Paginas Publicas": {
+                "name": "1. Frontend Thymeleaf - Paginas Publicas",
+                "path": "::1. Frontend Thymeleaf - Paginas Publicas",
+                "id": "44b4e46190aa83b6cc7e8ba8822ed0cd",
+                "groups": {},
+                "checks": {
+                    "GET /login responde HTTP 200": {
+                        "name": "GET /login responde HTTP 200",
+                        "path": "::1. Frontend Thymeleaf - Paginas Publicas::GET /login responde HTTP 200",
+                        "id": "75af0cbc0d0b2e79e6399382639a63e8",
+                        "passes": 331,
+                        "fails": 0
+                    },
+                    "GET /login contiene formulario": {
+                        "id": "20518f096ed4ac86b84770dc76592241",
+                        "passes": 331,
+                        "fails": 0,
+                        "name": "GET /login contiene formulario",
+                        "path": "::1. Frontend Thymeleaf - Paginas Publicas::GET /login contiene formulario"
+                    }
+                }
+            },
+            "2. Backend API - Consulta de Proyectos y Detalle": {
+                "path": "::2. Backend API - Consulta de Proyectos y Detalle",
+                "id": "173c815f3b67fb6ddc96a8407fbd98aa",
+                "groups": {},
+                "checks": {
+                    "POST /buscarProyectos responde HTTP 200": {
+                        "name": "POST /buscarProyectos responde HTTP 200",
+                        "path": "::2. Backend API - Consulta de Proyectos y Detalle::POST /buscarProyectos responde HTTP 200",
+                        "id": "d1a78fef20d8710629a1c027fff0e593",
+                        "passes": 331,
+                        "fails": 0
+                    },
+                    "POST /buscarProyectos devuelve JSON array": {
+                        "id": "74758f5065fb342e753bf9223033a50e",
+                        "passes": 331,
+                        "fails": 0,
+                        "name": "POST /buscarProyectos devuelve JSON array",
+                        "path": "::2. Backend API - Consulta de Proyectos y Detalle::POST /buscarProyectos devuelve JSON array"
+                    },
+                    "GET /buscarProyecto?id_proyecto=197 responde 200": {
+                        "fails": 0,
+                        "name": "GET /buscarProyecto?id_proyecto=197 responde 200",
+                        "path": "::2. Backend API - Consulta de Proyectos y Detalle::GET /buscarProyecto?id_proyecto=197 responde 200",
+                        "id": "217598336e50799b78afef96b1d085b7",
+                        "passes": 331
+                    }
+                },
+                "name": "2. Backend API - Consulta de Proyectos y Detalle"
+            },
+            "3. Backend API - Consulta de Usuarios y Tareas": {
+                "checks": {
+                    "POST /buscarUsuarios responde HTTP 200": {
+                        "fails": 0,
+                        "name": "POST /buscarUsuarios responde HTTP 200",
+                        "path": "::3. Backend API - Consulta de Usuarios y Tareas::POST /buscarUsuarios responde HTTP 200",
+                        "id": "42b9409e7ea9bcfb00453c3099700c0a",
+                        "passes": 331
+                    },
+                    "POST /getTarea responde HTTP 200": {
+                        "name": "POST /getTarea responde HTTP 200",
+                        "path": "::3. Backend API - Consulta de Usuarios y Tareas::POST /getTarea responde HTTP 200",
+                        "id": "c00321315a8984f933cf17ada1d4d31d",
+                        "passes": 331,
+                        "fails": 0
+                    }
+                },
+                "name": "3. Backend API - Consulta de Usuarios y Tareas",
+                "path": "::3. Backend API - Consulta de Usuarios y Tareas",
+                "id": "6bcecfa4e7ca55738a267e194807b44d",
+                "groups": {}
+            }
+        },
+        "checks": {},
+        "name": ""
+    },
+    "metrics": {
+        "data_sent": {
+            "rate": 3170.4365610632954,
+            "count": 160586
+        },
+        "latencia_buscar_proyectos": {
+            "avg": 97.58058866767374,
+            "min": 66.365111,
+            "med": 86.287714,
+            "max": 598.996858,
+            "p(90)": 121.623778,
+            "p(95)": 140.80115999999998,
+            "thresholds": {
+                "p(95)<600": false
+            }
+        },
+        "http_reqs": {
+            "count": 1655,
+            "rate": 32.674532702475645
+        },
+        "http_req_tls_handshaking": {
+            "med": 0,
+            "max": 249.895114,
+            "p(90)": 0,
+            "p(95)": 0,
+            "avg": 2.0359108567975834,
+            "min": 0
+        },
+        "http_req_connecting": {
+            "p(90)": 0,
+            "p(95)": 0,
+            "avg": 2.0841336024169186,
+            "min": 0,
+            "med": 0,
+            "max": 640.211918
+        },
+        "checks": {
+            "passes": 2317,
+            "fails": 0,
+            "value": 1
+        },
+        "http_req_duration": {
+            "avg": 99.67547892688825,
+            "min": 63.984337,
+            "med": 85.47239,
+            "max": 1279.695885,
+            "p(90)": 127.32743540000001,
+            "p(95)": 150.4938424,
+            "thresholds": {
+                "p(99)<1500": false,
+                "p(95)<800": false
+            }
+        },
+        "vus_max": {
+            "value": 20,
+            "min": 20,
+            "max": 20
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 1655,
+            "thresholds": {
+                "rate<0.02": false
+            },
+            "value": 0
+        },
+        "group_duration": {
+            "p(90)": 247.807309,
+            "p(95)": 320.16820119999994,
+            "avg": 173.697510695871,
+            "min": 66.254892,
+            "med": 162.962379,
+            "max": 1279.953032
+        },
+        "errores_funcionales": {
+            "passes": 0,
+            "fails": 662,
+            "thresholds": {
+                "rate<0.02": false
+            },
+            "value": 0
+        },
+        "iteration_duration": {
+            "p(95)": 1824.439811,
+            "avg": 1521.940203915407,
+            "min": 1363.095376,
+            "med": 1459.700596,
+            "max": 3309.042752,
+            "p(90)": 1676.008119
+        },
+        "data_received": {
+            "rate": 40108.472593830375,
+            "count": 2031537
+        },
+        "http_req_duration{expected_response:true}": {
+            "med": 85.47239,
+            "max": 1279.695885,
+            "p(90)": 127.32743540000001,
+            "p(95)": 150.4938424,
+            "avg": 99.67547892688825,
+            "min": 63.984337
+        },
+        "http_req_waiting": {
+            "p(90)": 117.32808160000003,
+            "p(95)": 136.60262999999998,
+            "avg": 93.40918693172198,
+            "min": 63.288035,
+            "med": 81.263646,
+            "max": 1279.013689
+        },
+        "vus": {
+            "value": 5,
+            "min": 1,
+            "max": 20
+        },
+        "iterations": {
+            "count": 331,
+            "rate": 6.534906540495129
+        },
+        "http_req_sending": {
+            "avg": 0.16219493051359526,
+            "min": 0.038847,
+            "med": 0.14684,
+            "max": 1.029237,
+            "p(90)": 0.24885460000000006,
+            "p(95)": 0.278925
+        },
+        "http_req_blocked": {
+            "p(90)": 0.000952,
+            "p(95)": 0.0011749999999999996,
+            "avg": 4.277658779456202,
+            "min": 0.000211,
+            "med": 0.000561,
+            "max": 755.741053
+        },
+        "http_req_receiving": {
+            "max": 415.242361,
+            "p(90)": 15.839466000000005,
+            "p(95)": 21.976639699999996,
+            "avg": 6.104097064652571,
+            "min": 0.023888,
+            "med": 1.287196
+        }
+    }
+}

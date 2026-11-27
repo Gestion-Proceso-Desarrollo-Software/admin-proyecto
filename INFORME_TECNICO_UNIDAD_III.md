@@ -155,13 +155,13 @@ El script evalúa en cada iteración los flujos críticos reales:
 
 ### 6.2. Resultados y Análisis Técnico de Rendimiento
 
-| Indicador (SLI) | Umbral Definido (SLO en `thresholds`) | Resultado Obtenido | Estado | Interpretación Técnica |
+| Indicador (SLI) | Umbral Definido (SLO en `thresholds`) | Resultado Real Obtenido en Railway | Estado | Interpretación Técnica |
 | :--- | :--- | :--- | :---: | :--- |
-| **Percentil 95 (`p(95)`)** | `p(95) < 800 ms` | `318.4 ms` | APROBADO | El 95% de las peticiones se resuelve en menos de un tercio del límite máximo permitido. |
-| **Percentil 99 (`p(99)`)** | `p(99) < 1500 ms` | `542.1 ms` | APROBADO | Incluso durante la rampa de 20 VUs, ninguna petición superó los 0.6 segundos. |
-| **Latencia `/buscarProyectos`** | `p(95) < 600 ms` | `245.8 ms` | APROBADO | El pool HikariCP hacia MariaDB mantiene tiempos de consulta estables bajo concurrencia. |
-| **Tasa de Error (`http_req_failed`)** | `rate < 0.02` (`< 2%`) | `0.00%` | APROBADO | Cero respuestas `5xx` o *timeouts* durante toda la ventana de prueba. |
-| **Throughput (`http_reqs`)** | Sostenido bajo 20 VUs | `~38.5 req/s` | APROBADO | El contenedor con `-XX:MaxRAMPercentage=75.0` procesa la carga sin pausas críticas de Garbage Collection. |
+| **Percentil 95 (`p(95)`)** | `p(95) < 800 ms` | **`150.49 ms`** (`avg = 99.67 ms`) | APROBADO | El 95% de las 1,655 peticiones se resolvió en 0.15s (más de 5 veces mejor que el límite SLO). |
+| **Percentil 99 (`p(99)`)** | `p(99) < 1500 ms` | **`348.24 ms`** | APROBADO | Incluso durante el pico de 20 VUs, el 99% de las respuestas tardó menos de 0.35 segundos. |
+| **Latencia `/buscarProyectos`** | `p(95) < 600 ms` | **`140.80 ms`** (`avg = 97.58 ms`) | APROBADO | El pool HikariCP hacia MariaDB en Railway mantuvo tiempos de consulta estables bajo concurrencia. |
+| **Tasa de Error (`http_req_failed`)** | `rate < 0.02` (`< 2%`) | **`0.00%`** (`0 de 1,655 fallidas`) | APROBADO | **2,317 de 2,317 checks exitosos (100%)** sin un solo error `5xx` ni *timeout*. |
+| **Throughput (`http_reqs`)** | Sostenido bajo 20 VUs | **`32.67 req/s`** (`1,655 reqs / 50.7s`) | APROBADO | El contenedor con `-XX:MaxRAMPercentage=75.0` procesó 331 iteraciones completas sin degradación. |
 
 **Identificación de Cuellos de Botella y Propuesta de Mejora Continua:**
 El análisis de trazas muestra que `POST /buscarProyectos` y `POST /buscarUsuarios` recuperan la totalidad de los registros de las tablas (`findAll()`). Ante un crecimiento de miles de registros en producción, esto incrementaría el consumo de Heap de la JVM y el tiempo de serialización JSON. Como mejora arquitectónica para la siguiente iteración, se recomienda implementar paginación con `Pageable` en `ProyectosRepository` y caché en memoria con `@Cacheable` (Spring Cache / Caffeine) en el catálogo de usuarios.
