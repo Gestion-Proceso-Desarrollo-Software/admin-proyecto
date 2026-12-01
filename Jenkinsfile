@@ -117,11 +117,11 @@ pipeline {
                     # Reporte legible (tabla) + reporte JSON para evidencias
                     trivy fs --scanners vuln,secret,misconfig \
                         --severity HIGH,CRITICAL \
-                        --skip-dirs "**/target" --skip-dirs ".m2" \
+                        --offline-scan --skip-version-check --skip-dirs ".m2" \
                         --exit-code 0 --format table --output reports/trivy-report.txt .
                     trivy fs --scanners vuln,secret,misconfig \
                         --severity HIGH,CRITICAL \
-                        --skip-dirs "**/target" --skip-dirs ".m2" \
+                        --offline-scan --skip-version-check --skip-dirs ".m2" \
                         --exit-code 0 --format json --output reports/trivy-report.json .
                     cat reports/trivy-report.txt
                 '''

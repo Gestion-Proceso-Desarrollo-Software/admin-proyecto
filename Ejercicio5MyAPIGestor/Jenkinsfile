@@ -104,11 +104,14 @@ pipeline {
             steps {
                 sh '''
                     mkdir -p reportes
+                    # --offline-scan: no consulta Maven Central (devolvia 429 Too Many Requests
+                    # desde la IP compartida de Railway). Se escanea tambien target/ porque el JAR
+                    # de Spring Boot contiene todas las dependencias con su version exacta.
                     trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
-                        --skip-dirs "$MODULO/target" --exit-code 0 \
+                        --offline-scan --skip-version-check --exit-code 0 \
                         --format table --output reportes/trivy-backend.txt "$MODULO"
                     trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
-                        --skip-dirs "$MODULO/target" --exit-code 0 \
+                        --offline-scan --skip-version-check --exit-code 0 \
                         --format json --output reportes/trivy-backend.json "$MODULO"
                     cat reportes/trivy-backend.txt
                 '''
