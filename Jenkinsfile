@@ -33,7 +33,6 @@ pipeline {
         // compartida entre builds: no se pierde al redeplegar y no depende de $HOME.
         MAVEN_USER_HOME = "${JENKINS_HOME}/.m2"
         MAVEN_OPTS      = "-Dmaven.repo.local=${JENKINS_HOME}/.m2/repository -Xmx512m"
-        TRIVY_VERSION   = '0.58.1'
     }
 
     stages {
@@ -111,21 +110,18 @@ pipeline {
         stage('5. Trivy Security Scan (Vuln, Secrets & Misconfig)') {
             steps {
                 sh '''
-                    mkdir -p reports .bin
-                    if [ ! -x .bin/trivy ]; then
-                        curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
-                            | sh -s -- -b ./.bin "v${TRIVY_VERSION}"
-                    fi
-                    ./.bin/trivy --version
+                    # Trivy viene instalado en la imagen de Jenkins (jenkins-docker/Dockerfile)
+                    mkdir -p reports
+                    trivy --version
 
                     # Reporte legible (tabla) + reporte JSON para evidencias
-                    ./.bin/trivy fs --scanners vuln,secret,misconfig \
+                    trivy fs --scanners vuln,secret,misconfig \
                         --severity HIGH,CRITICAL \
-                        --skip-dirs "**/target" --skip-dirs ".m2" --skip-dirs ".bin" \
+                        --skip-dirs "**/target" --skip-dirs ".m2" \
                         --exit-code 0 --format table --output reports/trivy-report.txt .
-                    ./.bin/trivy fs --scanners vuln,secret,misconfig \
+                    trivy fs --scanners vuln,secret,misconfig \
                         --severity HIGH,CRITICAL \
-                        --skip-dirs "**/target" --skip-dirs ".m2" --skip-dirs ".bin" \
+                        --skip-dirs "**/target" --skip-dirs ".m2" \
                         --exit-code 0 --format json --output reports/trivy-report.json .
                     cat reports/trivy-report.txt
                 '''
