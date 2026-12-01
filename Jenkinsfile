@@ -23,11 +23,17 @@ pipeline {
     options {
         timeout(time: 45, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '20'))
+        // Dos builds simultaneos descargaban el mismo ZIP de Maven y lo corrompian
+        // ("zip END header not found"). Ademas el contenedor de Railway es pequeno.
+        disableConcurrentBuilds()
     }
 
     environment {
-        MAVEN_OPTS   = "-Dmaven.repo.local=${WORKSPACE}/.m2/repository -Xmx512m"
-        TRIVY_VERSION = '0.58.1'
+        // Cache de Maven dentro del volumen persistente de Jenkins (/var/jenkins_home),
+        // compartida entre builds: no se pierde al redeplegar y no depende de $HOME.
+        MAVEN_USER_HOME = "${JENKINS_HOME}/.m2"
+        MAVEN_OPTS      = "-Dmaven.repo.local=${JENKINS_HOME}/.m2/repository -Xmx512m"
+        TRIVY_VERSION   = '0.58.1'
     }
 
     stages {
@@ -38,6 +44,24 @@ pipeline {
                     chmod +x Ejercicio5MyAPIGestor/mvnw Ejercicio5Cliente/mvnw
                     java -version
                     git log -1 --oneline
+
+                    # Autocorreccion: si una descarga previa del Maven Wrapper quedo
+                    # incompleta, el ZIP corrupto se reutiliza para siempre. Se valida
+                    # cada ZIP y se elimina la carpeta del que este danado.
+                    DISTS="$MAVEN_USER_HOME/wrapper/dists"
+                    if [ -d "$DISTS" ]; then
+                        find "$DISTS" -name '*.zip' | while read -r z; do
+                            if command -v unzip >/dev/null 2>&1; then
+                                unzip -tq "$z" >/dev/null 2>&1 && ok=1 || ok=0
+                            else
+                                jar tf "$z" >/dev/null 2>&1 && ok=1 || ok=0
+                            fi
+                            if [ "$ok" = "0" ]; then
+                                echo "ZIP de Maven corrupto, se elimina para re-descargar: $z"
+                                rm -rf -- "$(dirname -- "$z")"
+                            fi
+                        done
+                    fi
                 '''
             }
         }
