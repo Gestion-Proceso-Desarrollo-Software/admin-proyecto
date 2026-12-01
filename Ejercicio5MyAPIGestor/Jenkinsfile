@@ -48,7 +48,14 @@ pipeline {
         stage('Build, Test y JaCoCo') {
             steps {
                 dir("${MODULO}") {
-                    sh './mvnw clean verify -Pcobertura-100 -B'
+                    sh '''
+                        ./mvnw clean verify -Pcobertura-100 -B
+                        # Ahorro de disco (volumen de 5 GB): las imagenes/videos estaticos (~440 MB en
+                        # el frontend) quedan dentro del JAR; se borran las copias que ya no se usan.
+                        # SonarQube solo necesita los .class de target/classes.
+                        rm -rf target/classes/static target/*.jar.original
+                        du -sh target || true
+                    '''
                 }
             }
             post {
@@ -109,9 +116,11 @@ pipeline {
                     # de Spring Boot contiene todas las dependencias con su version exacta.
                     trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
                         --offline-scan --skip-version-check --exit-code 0 \
+                        --skip-dirs "$MODULO/src/main/resources/static" \
                         --format table --output reportes/trivy-backend.txt "$MODULO"
                     trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
                         --offline-scan --skip-version-check --exit-code 0 \
+                        --skip-dirs "$MODULO/src/main/resources/static" \
                         --format json --output reportes/trivy-backend.json "$MODULO"
                     cat reportes/trivy-backend.txt
                 '''
