@@ -145,9 +145,17 @@ resource "railway_variable_collection" "sonar_db_vars" {
 
   variables = [
     { name = "POSTGRES_USER", value = "sonar" },
-    { name = "POSTGRES_PASSWORD", value = "sonar_devops_2026" },
-    { name = "POSTGRES_DB", value = "sonarqube" }
+    { name = "POSTGRES_PASSWORD", value = var.sonar_db_password },
+    { name = "POSTGRES_DB", value = "sonarqube" },
+    { name = "PGDATA", value = "/var/lib/postgresql/data/pgdata" }
   ]
+
+  lifecycle {
+    precondition {
+      condition     = length(var.sonar_db_password) >= 12
+      error_message = "Define sonar_db_password (minimo 12 caracteres) en terraform.tfvars o TF_VAR_sonar_db_password."
+    }
+  }
 }
 
 # 5. SonarQube Server
@@ -166,9 +174,9 @@ resource "railway_variable_collection" "sonarqube_vars" {
   variables = [
     { name = "PORT", value = "9000" },
     { name = "SONAR_ES_BOOTSTRAP_CHECKS_DISABLE", value = "true" },
-    { name = "SONAR_JDBC_URL", value = "jdbc:postgresql://$${{sonar-db.RAILWAY_PRIVATE_DOMAIN}}:5432/sonarqube" },
-    { name = "SONAR_JDBC_USERNAME", value = "sonar" },
-    { name = "SONAR_JDBC_PASSWORD", value = "sonar_devops_2026" }
+    { name = "SONAR_JDBC_URL", value = "jdbc:postgresql://$${{sonar-db.RAILWAY_PRIVATE_DOMAIN}}:5432/$${{sonar-db.POSTGRES_DB}}" },
+    { name = "SONAR_JDBC_USERNAME", value = "$${{sonar-db.POSTGRES_USER}}" },
+    { name = "SONAR_JDBC_PASSWORD", value = "$${{sonar-db.POSTGRES_PASSWORD}}" }
   ]
 }
 
@@ -232,8 +240,9 @@ resource "railway_variable_collection" "grafana_cloud_vars" {
     { name = "PORT", value = "3000" },
     { name = "GF_SERVER_HTTP_PORT", value = "3000" },
     { name = "GF_SECURITY_ADMIN_USER", value = "admin" },
-    { name = "GF_SECURITY_ADMIN_PASSWORD", value = "admin_devops" },
+    { name = "GF_SECURITY_ADMIN_PASSWORD", value = var.grafana_admin_password },
     { name = "GF_USERS_ALLOW_SIGN_UP", value = "false" },
-    { name = "PROMETHEUS_URL", value = "https://prometheus-production-9f07.up.railway.app" }
+    # Referencia dinamica: no se desfasa si Railway regenera el dominio de Prometheus
+    { name = "PROMETHEUS_URL", value = "https://$${{prometheus.RAILWAY_PUBLIC_DOMAIN}}" }
   ]
 }

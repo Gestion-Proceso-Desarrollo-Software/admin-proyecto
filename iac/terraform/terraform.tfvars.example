@@ -1,0 +1,14 @@
+# Copia este archivo como terraform.tfvars (ignorado por git) y llena los valores.
+# Alternativa: variables de entorno TF_VAR_<nombre> (p. ej. $env:TF_VAR_railway_token en PowerShell).
+
+enable_railway_cloud   = false
+railway_token          = "" # Account/Team token de Railway (SECRETO)
+railway_project_id     = "" # ID del proyecto (no es secreto)
+railway_environment_id = "" # ID del entorno production (no es secreto)
+
+grafana_admin_password = "" # SECRETO
+sonar_db_password      = "" # SECRETO, minimo 12 caracteres si enable_railway_cloud = true
+
+# Rutas locales (Terraform bloque A: Prometheus + Grafana en Docker)
+# prometheus_config_path = "c:/ruta/al/repo/monitoring/prometheus.local.yml"
+# prometheus_alerts_path = "c:/ruta/al/repo/monitoring/alerts.yml"

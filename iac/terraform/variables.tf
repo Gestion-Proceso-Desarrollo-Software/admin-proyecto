@@ -30,9 +30,9 @@ variable "github_repo" {
 }
 
 variable "prometheus_config_path" {
-  description = "Ruta absoluta al archivo prometheus.yml"
+  description = "Ruta absoluta al archivo prometheus.local.yml (config de Prometheus para Docker local)"
   type        = string
-  default     = "c:/INGENIERIA_4_AGOSTO-DIC2026/ENRIQUE/UNIDAD I/admin-proyectos/monitoring/prometheus.yml"
+  default     = "c:/INGENIERIA_4_AGOSTO-DIC2026/ENRIQUE/UNIDAD I/admin-proyectos/monitoring/prometheus.local.yml"
 }
 
 variable "prometheus_alerts_path" {
@@ -42,8 +42,14 @@ variable "prometheus_alerts_path" {
 }
 
 variable "grafana_admin_password" {
-  description = "Password de administrador para Grafana"
+  description = "Password de administrador para Grafana (definir en terraform.tfvars o TF_VAR_grafana_admin_password; nunca en el repo)"
   type        = string
-  default     = "admin_devops"
+  sensitive   = true
+}
+
+variable "sonar_db_password" {
+  description = "Password de PostgreSQL para sonar-db en Railway (definir en terraform.tfvars o TF_VAR_sonar_db_password)"
+  type        = string
+  default     = ""
   sensitive   = true
 }
