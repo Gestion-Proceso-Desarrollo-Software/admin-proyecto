@@ -171,6 +171,11 @@ pipeline {
     }
 
     post {
+        // cleanup se ejecuta al final (despues de archivar reportes): borra el
+        // workspace, porque el repo pesa ~2 GB y el volumen de Jenkins es de 5 GB.
+        cleanup {
+            deleteDir()
+        }
         always {
             archiveArtifacts artifacts: 'reports/**, **/target/site/jacoco/**', allowEmptyArchive: true, fingerprint: true
         }
