@@ -25,8 +25,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN python3 -m venv /opt/semgrep \
-    && /opt/semgrep/bin/pip install --no-cache-dir "semgrep==${SEMGREP_VERSION}" \
-    && ln -s /opt/semgrep/bin/semgrep /usr/local/bin/semgrep
+    && /opt/semgrep/bin/pip install --no-cache-dir "semgrep==${SEMGREP_VERSION}"
+
+# `semgrep` invoca internamente a `pysemgrep`: todo el venv debe estar en el PATH
+ENV PATH="/opt/semgrep/bin:${PATH}"
 
 # Verificacion: la construccion falla aqui si alguna herramienta no quedo instalada
 RUN trivy --version && semgrep --version
