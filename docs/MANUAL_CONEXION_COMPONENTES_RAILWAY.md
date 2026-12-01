@@ -138,7 +138,7 @@ flowchart LR
   2. Build + pruebas + JaCoCo 100 % del **backend**
   3. Lo mismo para el **frontend** (en secuencia, no en paralelo, para no reventar la memoria del contenedor)
   4. **SonarQube** con `withSonarQubeEnv('SonarQube')` y `sonar.qualitygate.wait=true`: el build falla si el Quality Gate no pasa, sin necesitar webhook
-  5. **Trivy como binario** (v0.58.1, descargado al workspace): reporte en tabla y en JSON dentro de `reports/`
+  5. **Trivy** (v0.76.2, instalado en la imagen `jenkins-docker/Dockerfile` desde la imagen oficial `aquasec/trivy`): reporte en tabla y en JSON dentro de `reports/`
   6. **Smoke tests** contra Railway: health del backend y del frontend, `/login` y `POST /buscarProyectos`
   - Se quitaron *Build Docker Images* y *Deploy* porque la **CD la hace la integración GitHub → Railway** (cada push a `main` construye el `Dockerfile`). Así lo explicas: *“Jenkins es el CI y la compuerta de calidad; Railway es el CD”*.
   - Ya no necesita la credencial `railway-token`. Las claves de proyecto de Sonar salen de los `pom.xml` (`Ejercicio5MyAPIGestor` y `Ejercicio5Cliente`).
