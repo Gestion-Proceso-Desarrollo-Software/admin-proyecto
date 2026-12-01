@@ -17,3 +17,14 @@ groups:
           severity: warning
         annotations:
           summary: "Latencia p95 superior a 800ms en {{ $labels.job }}"
+
+      - alert: TasaErrores5xx
+        expr: >
+          sum(rate(http_server_requests_seconds_count{status=~"5.."}[1m])) by (job)
+          / sum(rate(http_server_requests_seconds_count[1m])) by (job) > 0.05
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mas del 5% de respuestas 5xx en {{ $labels.job }}"
+          description: "La tasa de errores HTTP 5xx supera el 5% durante 1 minuto."
