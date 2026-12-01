@@ -25,11 +25,5 @@ scrape_configs:
           environment: "railway-cloud"
           service: "Ejercicio5Cliente"
 
-  # 2. Monitoreo Local (Fallback para pruebas en aula)
-  - job_name: "local-microservices"
-    metrics_path: "/actuator/prometheus"
-    scheme: http
-    static_configs:
-      - targets: ["host.docker.internal:8081", "host.docker.internal:8080"]
-        labels:
-          environment: "local"
+  # NOTA: el job 'local-microservices' (host.docker.internal) vive en prometheus.local.yml.
+  # En Railway ese host no existe y provocaba una alerta MicroservicioCaido falsa permanente.

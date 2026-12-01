@@ -1,15 +1,33 @@
+// =============================================================================
+// Pipeline CI (Jenkins en Railway) + verificacion de CD (Railway auto-deploy)
+//
+// Railway no ofrece Docker daemon dentro de los contenedores, por eso:
+//   - Trivy se ejecuta como binario descargado en el workspace (sin `docker run`).
+//   - Las imagenes NO se construyen aqui: Railway construye cada Dockerfile
+//     automaticamente al hacer push a `main` (integracion GitHub -> Railway = CD).
+//   - Jenkins actua como compuerta de calidad (CI) y verifica el despliegue.
+//
+// Requisitos en Jenkins:
+//   - Manage Jenkins > System > SonarQube servers: nombre "SonarQube" + token.
+//   - Plugins: Pipeline, Git, JUnit, SonarQube Scanner.
+// =============================================================================
 pipeline {
     agent any
 
     parameters {
         string(name: 'RAILWAY_BACKEND_URL', defaultValue: 'https://api-gestor-backend-production.up.railway.app', description: 'URL publica del Backend en Railway')
         string(name: 'RAILWAY_FRONTEND_URL', defaultValue: 'https://web-gestor-frontend-production.up.railway.app', description: 'URL publica del Frontend en Railway')
-        booleanParam(name: 'DEPLOY_TO_RAILWAY', defaultValue: true, description: 'Ejecutar despliegue automatizado a Railway')
+        booleanParam(name: 'VERIFY_RAILWAY', defaultValue: true, description: 'Ejecutar smoke tests contra el despliegue en Railway')
+    }
+
+    options {
+        timeout(time: 45, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
     }
 
     environment {
-        SONAR_HOST_URL = "${env.SONAR_HOST_URL ?: 'http://sonarqube:9000'}"
-        MAVEN_OPTS     = "-Dmaven.repo.local=${WORKSPACE}/.m2/repository"
+        MAVEN_OPTS   = "-Dmaven.repo.local=${WORKSPACE}/.m2/repository -Xmx512m"
+        TRIVY_VERSION = '0.58.1'
     }
 
     stages {
@@ -17,117 +35,112 @@ pipeline {
             steps {
                 checkout scm
                 sh '''
-                    chmod +x Ejercicio5MyAPIGestor/mvnw
-                    chmod +x Ejercicio5Cliente/mvnw
+                    chmod +x Ejercicio5MyAPIGestor/mvnw Ejercicio5Cliente/mvnw
                     java -version
+                    git log -1 --oneline
                 '''
             }
         }
 
-        stage('2. Unit Tests & JaCoCo 100% (Backend & Frontend)') {
-            parallel {
-                stage('Test Backend (Ejercicio5MyAPIGestor)') {
-                    steps {
-                        dir('Ejercicio5MyAPIGestor') {
-                            sh './mvnw clean verify -Pcobertura-100 -B'
-                        }
-                    }
-                    post {
-                        always {
-                            junit 'Ejercicio5MyAPIGestor/target/surefire-reports/*.xml'
-                        }
-                    }
+        // Secuencial (no parallel) para no exceder la memoria del contenedor de Railway
+        stage('2. Build, Unit Tests & JaCoCo 100% - Backend') {
+            steps {
+                dir('Ejercicio5MyAPIGestor') {
+                    sh './mvnw clean verify -Pcobertura-100 -B'
                 }
-                stage('Test Frontend (Ejercicio5Cliente)') {
-                    steps {
-                        dir('Ejercicio5Cliente') {
-                            sh './mvnw clean verify -Pcobertura-100 -B'
-                        }
-                    }
-                    post {
-                        always {
-                            junit 'Ejercicio5Cliente/target/surefire-reports/*.xml'
-                        }
-                    }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: 'Ejercicio5MyAPIGestor/target/surefire-reports/*.xml'
                 }
             }
         }
 
-        stage('3. SonarQube SAST & Quality Gate') {
+        stage('3. Build, Unit Tests & JaCoCo 100% - Frontend') {
             steps {
-                withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+                dir('Ejercicio5Cliente') {
+                    sh './mvnw clean verify -Pcobertura-100 -B'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: 'Ejercicio5Cliente/target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        // sonar.qualitygate.wait=true: el scanner espera el Quality Gate y falla
+        // el build si no pasa (no requiere webhook SonarQube -> Jenkins).
+        stage('4. SonarQube SAST & Quality Gate') {
+            steps {
+                withSonarQubeEnv('SonarQube') {
                     dir('Ejercicio5MyAPIGestor') {
-                        sh './mvnw sonar:sonar -Dsonar.host.url=${SONAR_HOST_URL} -Dsonar.token=${SONAR_TOKEN} -B'
+                        sh './mvnw sonar:sonar -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300 -B'
                     }
                     dir('Ejercicio5Cliente') {
-                        sh './mvnw sonar:sonar -Dsonar.host.url=${SONAR_HOST_URL} -Dsonar.token=${SONAR_TOKEN} -B'
+                        sh './mvnw sonar:sonar -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300 -B'
                     }
                 }
             }
         }
 
-        stage('4. Trivy Security Scan (Filesystem & Secrets)') {
+        stage('5. Trivy Security Scan (Vuln, Secrets & Misconfig)') {
             steps {
                 sh '''
-                    mkdir -p reports
-                    docker run --rm -v "${WORKSPACE}:/workspace" aquasec/trivy:latest fs \
-                        --scanners vuln,secret,misconfig \
+                    mkdir -p reports .bin
+                    if [ ! -x .bin/trivy ]; then
+                        curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
+                            | sh -s -- -b ./.bin "v${TRIVY_VERSION}"
+                    fi
+                    ./.bin/trivy --version
+
+                    # Reporte legible (tabla) + reporte JSON para evidencias
+                    ./.bin/trivy fs --scanners vuln,secret,misconfig \
                         --severity HIGH,CRITICAL \
-                        --skip-dirs "**/target/**,**/.m2/**" \
-                        --format table \
-                        --output /workspace/reports/trivy-report.txt \
-                        /workspace
+                        --skip-dirs "**/target" --skip-dirs ".m2" --skip-dirs ".bin" \
+                        --exit-code 0 --format table --output reports/trivy-report.txt .
+                    ./.bin/trivy fs --scanners vuln,secret,misconfig \
+                        --severity HIGH,CRITICAL \
+                        --skip-dirs "**/target" --skip-dirs ".m2" --skip-dirs ".bin" \
+                        --exit-code 0 --format json --output reports/trivy-report.json .
                     cat reports/trivy-report.txt
                 '''
             }
         }
 
-        stage('5. Build Docker Images') {
-            steps {
-                sh '''
-                    docker build -t cbtis/api-gestor-backend:${BUILD_NUMBER} ./Ejercicio5MyAPIGestor
-                    docker build -t cbtis/web-gestor-frontend:${BUILD_NUMBER} ./Ejercicio5Cliente
-                '''
-            }
-        }
-
-        stage('6. Deploy to Railway Cloud') {
+        // CD: Railway redepliega backend/frontend automaticamente con cada push a main
+        // (healthcheck /actuator/health en railway.json). Aqui solo se verifica.
+        stage('6. Post-Deploy Smoke Tests (Railway)') {
             when {
-                expression { return params.DEPLOY_TO_RAILWAY }
-            }
-            steps {
-                withCredentials([string(credentialsId: 'railway-token', variable: 'RAILWAY_TOKEN')]) {
-                    sh '''
-                        docker run --rm -e RAILWAY_TOKEN=${RAILWAY_TOKEN} \
-                            -v "${WORKSPACE}/Ejercicio5MyAPIGestor:/app" -w /app \
-                            ghcr.io/railwayapp/cli:latest up --service api-gestor-backend --detach
-
-                        docker run --rm -e RAILWAY_TOKEN=${RAILWAY_TOKEN} \
-                            -v "${WORKSPACE}/Ejercicio5Cliente:/app" -w /app \
-                            ghcr.io/railwayapp/cli:latest up --service web-gestor-frontend --detach
-                    '''
-                }
-            }
-        }
-
-        stage('7. Post-Deploy Smoke Tests (/actuator/health)') {
-            when {
-                expression { return params.DEPLOY_TO_RAILWAY }
+                expression { return params.VERIFY_RAILWAY }
             }
             steps {
                 sh '''
-                    echo "Verificando salud de Backend en Railway..."
-                    for i in 1 2 3 4 5 6; do
-                        STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${RAILWAY_BACKEND_URL}/actuator/health" || true)
-                        if [ "$STATUS" = "200" ]; then
-                            echo "Backend UP (HTTP 200)"
-                            break
-                        fi
-                        echo "Intento $i: HTTP $STATUS - esperando 10s..."
-                        sleep 10
-                    done
+                    check() {
+                        URL="$1"
+                        for i in 1 2 3 4 5 6; do
+                            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$URL" || true)
+                            if [ "$STATUS" = "200" ]; then
+                                echo "OK  (HTTP 200) $URL"
+                                return 0
+                            fi
+                            echo "Intento $i: HTTP $STATUS en $URL - esperando 10s..."
+                            sleep 10
+                        done
+                        echo "FALLO: $URL no respondio 200"
+                        return 1
+                    }
+
+                    check "${RAILWAY_BACKEND_URL}/actuator/health"
+                    check "${RAILWAY_FRONTEND_URL}/actuator/health"
+                    check "${RAILWAY_FRONTEND_URL}/login"
+
+                    echo "== Salud del backend (incluye estado de MySQL) =="
                     curl -fsS "${RAILWAY_BACKEND_URL}/actuator/health"
-                    curl -fsS "${RAILWAY_FRONTEND_URL}/actuator/health"
+                    echo
+                    echo "== Prueba funcional: POST /buscarProyectos =="
+                    curl -fsS -X POST -H "Content-Type: application/json" "${RAILWAY_BACKEND_URL}/buscarProyectos" | head -c 500
+                    echo
                 '''
             }
         }
@@ -135,7 +148,13 @@ pipeline {
 
     post {
         always {
-            archiveArtifacts artifacts: 'reports/**, **/target/site/jacoco/**', allowEmptyArchive: true
+            archiveArtifacts artifacts: 'reports/**, **/target/site/jacoco/**', allowEmptyArchive: true, fingerprint: true
+        }
+        success {
+            echo 'PIPELINE COMPLETADO: pruebas, cobertura, SonarQube, Trivy y verificacion en Railway OK.'
+        }
+        failure {
+            echo 'PIPELINE FALLIDO: revisar Console Output (registrar la incidencia en la bitacora).'
         }
     }
 }

@@ -7,11 +7,14 @@
 # Archivos de configuracion local
 .env
 .env.*
+!.env.example
 
 # Terraform binarios y estado con credenciales
 **/.terraform/
 *.tfstate
 *.tfstate.*
+*.tfvars
+!*.tfvars.example
 
 # Archivos temporales
 *.log

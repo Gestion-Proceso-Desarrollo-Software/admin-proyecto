@@ -6,7 +6,7 @@
     db_host: "{{ lookup('env', 'DB_HOST') | default('127.0.0.1', true) }}"
     db_port: "{{ lookup('env', 'DB_PORT') | default('3306', true) }}"
     db_user: "{{ lookup('env', 'DB_USER') | default('root', true) }}"
-    db_pass: "{{ lookup('env', 'DB_PASS') | default('linux', true) }}"
+    db_pass: "{{ lookup('env', 'DB_PASS') }}"  # obligatorio por variable de entorno; sin valor por defecto en el repo
     db_name: "dbgestor"
 
   tasks:
@@ -20,6 +20,12 @@
         docker compose -f ../../docker-compose.monitoring.yml up -d
       register: monitoring_stack
       changed_when: "'Started' in monitoring_stack.stderr or 'Created' in monitoring_stack.stderr"
+
+    - name: 2b. Exigir DB_PASS cuando se va a importar la base de datos
+      ansible.builtin.assert:
+        that: db_pass | length > 0
+        fail_msg: "Define la variable de entorno DB_PASS (no se guardan contrasenas en el repositorio)."
+      when: lookup('env', 'IMPORT_DB') | default('false', true) == 'true'
 
     - name: 3. Verificar existencia del dump SQL real del proyecto
       ansible.builtin.stat:
