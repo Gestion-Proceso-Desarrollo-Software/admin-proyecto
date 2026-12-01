@@ -1,140 +1,148 @@
+// =============================================================================
+// Pipeline BACKEND - Ejercicio5MyAPIGestor (Jenkins en Railway)
+//
+// Job en Jenkins: Pipeline script from SCM
+//   Repo:        https://github.com/Gestion-Proceso-Desarrollo-Software/admin-proyecto.git
+//   Rama:        */main
+//   Script Path: Ejercicio5MyAPIGestor/Jenkinsfile
+//
+// Requisitos: servidor "SonarQube" en Manage Jenkins > System (con token) y la
+// imagen de jenkins-docker/Dockerfile (trae Semgrep y Trivy, no usa Docker).
+// =============================================================================
 pipeline {
     agent any
-    tools {
-        jdk 'JDK21'
-        maven 'Maven21'
+
+    parameters {
+        string(name: 'RAILWAY_BACKEND_URL', defaultValue: 'https://api-gestor-backend-production.up.railway.app', description: 'URL publica del Backend en Railway')
     }
+
+    options {
+        timeout(time: 40, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        MODULO          = 'Ejercicio5MyAPIGestor'
+        MAVEN_USER_HOME = "${JENKINS_HOME}/.m2"
+        MAVEN_OPTS      = "-Dmaven.repo.local=${JENKINS_HOME}/.m2/repository -Xmx512m"
+    }
+
     stages {
-        stage('Checkout') {
-            steps {
-                git branch: 'main',
-                    url: 'https://github.com/Gestion-Proceso-Desarrollo-Software/admin-proyecto.git'
-            }
-        }
-        stage('Pruebas y Cobertura') {
+
+        // 1. Verificar el entorno de ejecucion (el checkout lo hace Jenkins desde SCM)
+        stage('Verificar Entorno') {
             steps {
                 sh '''
-                    set -e
-
-                    echo "===== PRUEBAS BACKEND ====="
-                    cd Ejercicio5MyAPIGestor
-                    mvn clean verify
-
-                    echo "===== PRUEBAS FRONTEND ====="
-                    cd ../Ejercicio5Cliente
-                    mvn clean verify
-
-                    echo "===== PRUEBAS FINALIZADAS ====="
+                    echo "===== DIRECTORIO ====="; pwd
+                    echo "===== COMMIT =====";     git log -1 --oneline
+                    echo "===== JAVA =====";       java -version
+                    echo "===== MAVEN =====";      chmod +x "$MODULO/mvnw"; "$MODULO/mvnw" -v -B
+                    echo "===== SEMGREP =====";    semgrep --version
+                    echo "===== TRIVY =====";      trivy --version
                 '''
             }
         }
-        stage('SonarQube Backend') {
+
+        // 2. Compilar, ejecutar pruebas y generar cobertura JaCoCo (100% de metodos)
+        stage('Build, Test y JaCoCo') {
             steps {
-                dir('Ejercicio5MyAPIGestor') {
+                dir("${MODULO}") {
+                    sh './mvnw clean verify -Pcobertura-100 -B'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: "${MODULO}/target/surefire-reports/*.xml"
+                    archiveArtifacts artifacts: "${MODULO}/target/site/jacoco/**", allowEmptyArchive: true
+                }
+            }
+        }
+
+        // 3. Analisis SonarQube + Quality Gate
+        //    sonar.qualitygate.wait=true: el scanner espera el Quality Gate y falla el
+        //    build si no pasa (equivale a waitForQualityGate, sin necesitar webhook).
+        stage('Analisis SonarQube y Quality Gate') {
+            steps {
+                dir("${MODULO}") {
                     withSonarQubeEnv('SonarQube') {
                         sh '''
-                            mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.5.0.6356:sonar \
+                            ./mvnw -B sonar:sonar \
                                 -Dsonar.projectKey=admin-proyectos-backend \
                                 -Dsonar.projectName="Admin Proyectos Backend" \
-                                -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
+                                -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml \
+                                -Dsonar.qualitygate.wait=true \
+                                -Dsonar.qualitygate.timeout=300
                         '''
                     }
                 }
             }
         }
-        stage('Quality Gate Backend') {
-            steps {
-                timeout(time: 10, unit: 'MINUTES') {
-                    script {
-                        def qualityGateBackend = waitForQualityGate(
-                            abortPipeline: true
-                        )
 
-                        echo "Quality Gate Backend: ${qualityGateBackend.status}"
-                    }
-                }
+        // 4. Analisis estatico de seguridad (SAST) con Semgrep
+        stage('Security Scan (SAST) - Semgrep') {
+            steps {
+                sh '''
+                    mkdir -p reportes
+                    semgrep scan --metrics=off \
+                        --config p/java --config p/secrets --config p/owasp-top-ten \
+                        --exclude target \
+                        --json --output reportes/semgrep-backend.json \
+                        "$MODULO"
+                    semgrep scan --metrics=off \
+                        --config p/java --config p/secrets --config p/owasp-top-ten \
+                        --exclude target \
+                        --text --output reportes/semgrep-backend.txt \
+                        "$MODULO" || true
+                    cat reportes/semgrep-backend.txt
+                '''
             }
         }
-        stage('SonarQube Frontend') {
-            steps {
-                dir('Ejercicio5Cliente') {
-                    withSonarQubeEnv('SonarQube') {
-                        sh '''
-                            mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.5.0.6356:sonar \
-                                -Dsonar.projectKey=admin-proyectos-frontend \
-                                -Dsonar.projectName="Admin Proyectos Frontend" \
-                                -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
-                        '''
-                    }
-                }
-            }
-        }
-        stage('Quality Gate Frontend') {
-            steps {
-                timeout(time: 10, unit: 'MINUTES') {
-                    script {
-                        def qualityGateFrontend = waitForQualityGate(
-                            abortPipeline: true
-                        )
 
-                        echo "Quality Gate Frontend: ${qualityGateFrontend.status}"
-                    }
-                }
+        // 5. Vulnerabilidades de dependencias, secretos y misconfiguraciones con Trivy
+        stage('Security Scan (SCA) - Trivy') {
+            steps {
+                sh '''
+                    mkdir -p reportes
+                    trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
+                        --skip-dirs "$MODULO/target" --exit-code 0 \
+                        --format table --output reportes/trivy-backend.txt "$MODULO"
+                    trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
+                        --skip-dirs "$MODULO/target" --exit-code 0 \
+                        --format json --output reportes/trivy-backend.json "$MODULO"
+                    cat reportes/trivy-backend.txt
+                '''
             }
         }
-        stage('Escaneo de Seguridad Trivy') {
-    steps {
-        sh '''
-            set -eu
-            echo "===== PREPARANDO TRIVY ====="
-            mkdir -p reportes
-            # Obtener el volumen real de Jenkins
-            JENKINS_VOLUME=$(docker inspect jenkins \
-                --format '{{range .Mounts}}{{if eq .Destination "/var/jenkins_home"}}{{.Name}}{{end}}{{end}}')
-            if [ -z "$JENKINS_VOLUME" ]; then
-                echo "ERROR: No se encontro el volumen de Jenkins."
-                exit 1
-            fi
-            echo "Volumen Jenkins: $JENKINS_VOLUME"
-            echo "===== VERIFICANDO WORKSPACE ====="
-            docker run --rm \
-                --mount "type=volume,source=$JENKINS_VOLUME,target=/src,volume-subpath=workspace/calidad" \
-                alpine:latest \
-                sh -c 'test -d /src/Ejercicio5MyAPIGestor && test -d /src/Ejercicio5Cliente && test -d /src/reportes'
-            echo "===== EJECUTANDO TRIVY ====="
-            docker run --rm \
-                --mount "type=volume,source=$JENKINS_VOLUME,target=/src,volume-subpath=workspace/calidad" \
-                aquasec/trivy:latest \
-                fs \
-                --scanners vuln,secret,misconfig \
-                --skip-check-update \
-                --offline-scan \
-                --exit-code 0 \
-                --format json \
-                --output /src/reportes/trivy.json \
-                /src
-            echo "===== ESCANEO TRIVY FINALIZADO ====="
-            test -s reportes/trivy.json
-            echo "Reporte generado correctamente."
-            ls -lh reportes/trivy.json
-        '''
+
+        // 6. Verificar el backend desplegado en Railway (CD por integracion GitHub -> Railway)
+        stage('Smoke Test Railway') {
+            steps {
+                sh '''
+                    for i in 1 2 3 4 5 6; do
+                        STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${RAILWAY_BACKEND_URL}/actuator/health" || true)
+                        [ "$STATUS" = "200" ] && break
+                        echo "Intento $i: HTTP $STATUS - esperando 10s..."; sleep 10
+                    done
+                    echo "== /actuator/health (incluye estado de MySQL) =="
+                    curl -fsS "${RAILWAY_BACKEND_URL}/actuator/health"; echo
+                    echo "== POST /buscarProyectos =="
+                    curl -fsS -X POST -H "Content-Type: application/json" "${RAILWAY_BACKEND_URL}/buscarProyectos" | head -c 500; echo
+                '''
+            }
+        }
     }
-}
-}
+
     post {
+        always {
+            archiveArtifacts artifacts: 'reportes/**', allowEmptyArchive: true, fingerprint: true
+            echo 'Ejecucion del pipeline backend finalizada.'
+        }
         success {
-            echo 'PIPELINE DE CALIDAD COMPLETADO CORRECTAMENTE.'
-            echo 'Pruebas, SonarQube, Quality Gates y Trivy finalizaron.'
+            echo 'PIPELINE BACKEND COMPLETADO: build, pruebas, JaCoCo, SonarQube, Semgrep, Trivy y smoke test OK.'
         }
         failure {
-            echo 'ERROR: EL PIPELINE DE CALIDAD HA FALLADO.'
-            echo 'Revisa la consola de Jenkins para identificar el problema.'
-        }
-        always {
-            archiveArtifacts artifacts: 'reportes/trivy.json',
-                             allowEmptyArchive: true,
-                             fingerprint: true
-            echo 'EJECUCION DEL PIPELINE FINALIZADA.'
+            echo 'EL PIPELINE BACKEND HA FALLADO. Revisa la consola para identificar la etapa con errores.'
         }
     }
 }
