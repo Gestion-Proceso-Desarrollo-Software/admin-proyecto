@@ -238,7 +238,13 @@ en lugar de copiar valores: si cambia un dominio o una contraseña, todo se actu
   1. *Plugins:* Pipeline, Git, JUnit, JaCoCo, SonarQube Scanner (este ya lo instalaste).
   2. *Credentials → Secret text:* ID `sonar-token` (token de SonarQube).
   3. *System → SonarQube servers:* nombre `SonarQube`, URL = la de `SONAR_HOST_URL`, token `sonar-token`.
-  4. *New Item → Pipeline →* “Pipeline script from SCM” → Git → repo `https://github.com/Gestion-Proceso-Desarrollo-Software/admin-proyecto.git`, rama `*/main`, Script Path `Jenkinsfile`.
+  4. Crea **dos jobs** (*New Item → Pipeline →* “Pipeline script from SCM” → Git → repo `https://github.com/Gestion-Proceso-Desarrollo-Software/admin-proyecto.git`, rama `*/main`):
+     | Job | Script Path | Proyecto en SonarQube |
+     |---|---|---|
+     | `MicroservicioBackend` | `Ejercicio5MyAPIGestor/Jenkinsfile` | `admin-proyectos-backend` |
+     | `MicroservicioFrontend` | `Ejercicio5Cliente/Jenkinsfile` | `admin-proyectos-frontend` |
+
+     Cada uno tiene estas etapas: Verificar Entorno → Build, Test y JaCoCo → SonarQube y Quality Gate → Semgrep (SAST) → Trivy (SCA) → Smoke Test en Railway. Semgrep y Trivy vienen instalados en la imagen `jenkins-docker/Dockerfile`, porque en Railway no hay Docker. El `Jenkinsfile` de la raíz es la versión integral (los dos módulos en un solo job) y es opcional.
   5. El `Jenkinsfile` ya trae la corrección **P5**; solo necesita el servidor `SonarQube` configurado en el paso 3.
 - **Mostrar:** *Stage View* con todas las etapas en verde, *Console Output* (pruebas, `BUILD SUCCESS`), resultados JUnit (tendencia de pruebas), reporte JaCoCo archivado, reporte de Trivy archivado y el historial de ejecuciones (incluida alguna **fallida y luego corregida** — eso vale para la bitácora).
 

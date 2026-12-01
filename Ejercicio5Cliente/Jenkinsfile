@@ -1,0 +1,151 @@
+// =============================================================================
+// Pipeline FRONTEND - Ejercicio5Cliente (Jenkins en Railway)
+//
+// Job en Jenkins: Pipeline script from SCM
+//   Repo:        https://github.com/Gestion-Proceso-Desarrollo-Software/admin-proyecto.git
+//   Rama:        */main
+//   Script Path: Ejercicio5Cliente/Jenkinsfile
+//
+// Requisitos: servidor "SonarQube" en Manage Jenkins > System (con token) y la
+// imagen de jenkins-docker/Dockerfile (trae Semgrep y Trivy, no usa Docker).
+// =============================================================================
+pipeline {
+    agent any
+
+    parameters {
+        string(name: 'RAILWAY_FRONTEND_URL', defaultValue: 'https://web-gestor-frontend-production.up.railway.app', description: 'URL publica del Frontend en Railway')
+    }
+
+    options {
+        timeout(time: 40, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        MODULO          = 'Ejercicio5Cliente'
+        MAVEN_USER_HOME = "${JENKINS_HOME}/.m2"
+        MAVEN_OPTS      = "-Dmaven.repo.local=${JENKINS_HOME}/.m2/repository -Xmx512m"
+    }
+
+    stages {
+
+        // 1. Verificar el entorno de ejecucion (el checkout lo hace Jenkins desde SCM)
+        stage('Verificar Entorno') {
+            steps {
+                sh '''
+                    echo "===== DIRECTORIO ====="; pwd
+                    echo "===== COMMIT =====";     git log -1 --oneline
+                    echo "===== JAVA =====";       java -version
+                    echo "===== MAVEN =====";      chmod +x "$MODULO/mvnw"; "$MODULO/mvnw" -v -B
+                    echo "===== SEMGREP =====";    semgrep --version
+                    echo "===== TRIVY =====";      trivy --version
+                '''
+            }
+        }
+
+        // 2. Compilar, ejecutar pruebas y generar cobertura JaCoCo (100% de metodos)
+        stage('Build, Test y JaCoCo') {
+            steps {
+                dir("${MODULO}") {
+                    sh './mvnw clean verify -Pcobertura-100 -B'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: "${MODULO}/target/surefire-reports/*.xml"
+                    archiveArtifacts artifacts: "${MODULO}/target/site/jacoco/**", allowEmptyArchive: true
+                }
+            }
+        }
+
+        // 3. Analisis SonarQube + Quality Gate
+        //    sonar.qualitygate.wait=true: el scanner espera el Quality Gate y falla el
+        //    build si no pasa (equivale a waitForQualityGate, sin necesitar webhook).
+        stage('Analisis SonarQube y Quality Gate') {
+            steps {
+                dir("${MODULO}") {
+                    withSonarQubeEnv('SonarQube') {
+                        sh '''
+                            ./mvnw -B sonar:sonar \
+                                -Dsonar.projectKey=admin-proyectos-frontend \
+                                -Dsonar.projectName="Admin Proyectos Frontend" \
+                                -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml \
+                                -Dsonar.qualitygate.wait=true \
+                                -Dsonar.qualitygate.timeout=300
+                        '''
+                    }
+                }
+            }
+        }
+
+        // 4. Analisis estatico de seguridad (SAST) con Semgrep
+        stage('Security Scan (SAST) - Semgrep') {
+            steps {
+                sh '''
+                    mkdir -p reportes
+                    semgrep scan --metrics=off \
+                        --config p/java --config p/secrets --config p/owasp-top-ten \
+                        --exclude target \
+                        --json --output reportes/semgrep-frontend.json \
+                        "$MODULO"
+                    semgrep scan --metrics=off \
+                        --config p/java --config p/secrets --config p/owasp-top-ten \
+                        --exclude target \
+                        --text --output reportes/semgrep-frontend.txt \
+                        "$MODULO" || true
+                    cat reportes/semgrep-frontend.txt
+                '''
+            }
+        }
+
+        // 5. Vulnerabilidades de dependencias, secretos y misconfiguraciones con Trivy
+        stage('Security Scan (SCA) - Trivy') {
+            steps {
+                sh '''
+                    mkdir -p reportes
+                    trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
+                        --skip-dirs "$MODULO/target" --exit-code 0 \
+                        --format table --output reportes/trivy-frontend.txt "$MODULO"
+                    trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
+                        --skip-dirs "$MODULO/target" --exit-code 0 \
+                        --format json --output reportes/trivy-frontend.json "$MODULO"
+                    cat reportes/trivy-frontend.txt
+                '''
+            }
+        }
+
+        // 6. Verificar el frontend desplegado en Railway (CD por integracion GitHub -> Railway)
+        stage('Smoke Test Railway') {
+            steps {
+                sh '''
+                    for i in 1 2 3 4 5 6; do
+                        STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${RAILWAY_FRONTEND_URL}/actuator/health" || true)
+                        [ "$STATUS" = "200" ] && break
+                        echo "Intento $i: HTTP $STATUS - esperando 10s..."; sleep 10
+                    done
+                    echo "== /actuator/health =="
+                    curl -fsS "${RAILWAY_FRONTEND_URL}/actuator/health"; echo
+                    echo "== GET /login (pagina Thymeleaf) =="
+                    curl -fsS -o /dev/null -w "HTTP %{http_code}
+" "${RAILWAY_FRONTEND_URL}/login"
+                    echo "== POST /consultarProyectos (integracion Frontend -> Backend -> MySQL) =="
+                    curl -fsS -X POST "${RAILWAY_FRONTEND_URL}/consultarProyectos" | head -c 500; echo
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts artifacts: 'reportes/**', allowEmptyArchive: true, fingerprint: true
+            echo 'Ejecucion del pipeline frontend finalizada.'
+        }
+        success {
+            echo 'PIPELINE FRONTEND COMPLETADO: build, pruebas, JaCoCo, SonarQube, Semgrep, Trivy y smoke test OK.'
+        }
+        failure {
+            echo 'EL PIPELINE FRONTEND HA FALLADO. Revisa la consola para identificar la etapa con errores.'
+        }
+    }
+}
