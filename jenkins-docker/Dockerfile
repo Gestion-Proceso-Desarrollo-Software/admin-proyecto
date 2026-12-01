@@ -14,7 +14,8 @@ FROM aquasec/trivy:${TRIVY_VERSION} AS trivy
 
 FROM jenkins/jenkins:lts-jdk21
 
-ARG SEMGREP_VERSION=1.95.0
+# Semgrep reciente: compatible con Python 3.13 (la base de jenkins/jenkins:lts-jdk21)
+ARG SEMGREP_VERSION=1.187.0
 
 USER root
 
@@ -25,7 +26,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN python3 -m venv /opt/semgrep \
-    && /opt/semgrep/bin/pip install --no-cache-dir "semgrep==${SEMGREP_VERSION}"
+    && /opt/semgrep/bin/pip install --no-cache-dir "semgrep==${SEMGREP_VERSION}" "setuptools<81"
 
 # `semgrep` invoca internamente a `pysemgrep`: todo el venv debe estar en el PATH
 ENV PATH="/opt/semgrep/bin:${PATH}"
