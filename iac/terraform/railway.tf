@@ -17,8 +17,10 @@
 #
 # SECRETOS: Terraform no maneja contrasenas literales. Las credenciales de las
 # aplicaciones se pasan por REFERENCIA de Railway (${{Servicio.VARIABLE}}), y las
-# dos unicas contrasenas literales (POSTGRES_PASSWORD de sonar-db y
-# GF_SECURITY_ADMIN_PASSWORD de Grafana) se definen solo en el panel de Railway.
+# contrasenas literales (POSTGRES_PASSWORD de sonar-db, SONAR_JDBC_PASSWORD de
+# SonarQube y GF_SECURITY_ADMIN_PASSWORD de Grafana) se definen solo en el panel
+# de Railway. El provider solo modifica las variables listadas en cada coleccion,
+# asi que esas contrasenas nunca se tocan ni quedan en el estado de Terraform.
 # En HCL "$${{" produce el texto literal "${{" que Railway resuelve.
 # ==============================================================================
 
@@ -135,7 +137,10 @@ resource "railway_variable_collection" "sonarqube" {
     { name = "SONAR_ES_BOOTSTRAP_CHECKS_DISABLE", value = "true" },
     { name = "SONAR_JDBC_URL", value = "jdbc:postgresql://$${{sonar-db.RAILWAY_PRIVATE_DOMAIN}}:5432/$${{sonar-db.POSTGRES_DB}}" },
     { name = "SONAR_JDBC_USERNAME", value = "$${{sonar-db.POSTGRES_USER}}" },
-    { name = "SONAR_JDBC_PASSWORD", value = "$${{sonar-db.POSTGRES_PASSWORD}}" },
+    # SONAR_JDBC_PASSWORD se define solo en el panel de Railway (secreto). No se
+    # referencia a sonar-db.POSTGRES_PASSWORD porque PostgreSQL solo aplica esa
+    # variable al inicializar el volumen: la contrasena real de la BD es la que
+    # usa SonarQube hoy, y la variable de sonar-db ya no coincide con ella.
   ]
 }
 

@@ -68,7 +68,7 @@ import {
 
 import {
   to = railway_variable_collection.sonarqube
-  id = "8e3713d3-834e-44c0-a516-c26a40c6e59b:production:PORT:SONAR_ES_BOOTSTRAP_CHECKS_DISABLE:SONAR_JDBC_URL:SONAR_JDBC_USERNAME:SONAR_JDBC_PASSWORD"
+  id = "8e3713d3-834e-44c0-a516-c26a40c6e59b:production:PORT:SONAR_ES_BOOTSTRAP_CHECKS_DISABLE:SONAR_JDBC_URL:SONAR_JDBC_USERNAME"
 }
 
 import {
