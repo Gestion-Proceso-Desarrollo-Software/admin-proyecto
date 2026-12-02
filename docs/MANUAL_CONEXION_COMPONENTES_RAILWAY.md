@@ -1,351 +1,405 @@
-# Manual de conexión por componente y guion de demostración
+# Manual de operación y guía de defensa
 ### Proyecto integrador DevOps + IaC + Cloud — `admin-proyectos` en Railway (`ingenious-solace`)
 
-> Diagnóstico hecho el **1 de diciembre de 2026** revisando el repositorio y el proyecto de Railway en vivo.
-> Revisión presencial: **viernes 4 de diciembre**. Entrega digital: **lunes 7 de diciembre**.
-> Este manual **no contiene contraseñas ni tokens**. Así deben quedarse también tus evidencias.
+> Actualizado el **2 de diciembre de 2026**, con todo el circuito funcionando y verificado.
+> **Defensa presencial: viernes 4 de diciembre** · Entrega digital: lunes 7 de diciembre.
+> Este manual no contiene contraseñas ni tokens. Así deben quedar también tus capturas y tu pantalla durante la demo.
+
+**Contenido:**
+1. [Estado actual](#1-estado-actual-en-30-segundos)
+2. [Arquitectura](#2-arquitectura-quién-habla-con-quién)
+3. [Manual por componente](#3-manual-por-componente)
+4. [Prueba de extremo a extremo](#4-prueba-de-extremo-a-extremo-ensayo-del-jueves)
+5. [Preparación de la defensa](#5-preparación-de-la-defensa)
+6. [Guion de la demostración (15 min)](#6-guion-de-la-demostración-15-min)
+7. [Plan B si algo falla](#7-plan-b-si-algo-falla-en-vivo)
+8. [Banco de preguntas del profesor](#8-banco-de-preguntas-del-profesor)
+9. [Checklist de entrega](#9-checklist-de-entrega-lunes-7)
 
 ---
 
-## 0. Resumen en 30 segundos
+## 1. Estado actual en 30 segundos
 
-Tu proyecto ya está **casi completo**. Los 8 servicios de Railway están *Online* y la aplicación funciona de punta a punta
-(Frontend → Backend → MySQL). Lo que falta es **arreglar 6 detalles** (sección 2) y **saber qué enseñar** en cada
-componente (secciones 3 y 5).
+Los **8 servicios** están Online en Railway, administrados por **Terraform** y verificados por **Ansible** (`ok=17 failed=0`).
 
-| # | Servicio en Railway | URL pública | Estado verificado |
-|---|---|---|---|
-| 1 | `MySQL` (BD de la app) | sin URL pública (solo red privada) | ✅ Online, con volumen de 5 GB |
-| 2 | `api-gestor-backend` | https://api-gestor-backend-production.up.railway.app | ✅ `/actuator/health` = UP, `db` = UP (MySQL) |
-| 3 | `web-gestor-frontend` | https://web-gestor-frontend-production.up.railway.app | ✅ `/login` carga; `/consultarProyectos` trae datos del backend |
-| 4 | `sonar-db` (PostgreSQL de Sonar) | sin URL pública | ✅ Online — ⚠️ **sin volumen** |
-| 5 | `sonarqube` | https://sonarqube-production-0d300f7b.up.railway.app | ✅ `status: UP` (v26.5 Community) |
-| 6 | `jenkins` | https://jenkins-production-e6a0bb43.up.railway.app | ✅ Online — ⚠️ **sin volumen** y **sin Docker daemon** |
-| 7 | `prometheus` | https://prometheus-production-4d1c2021.up.railway.app | ✅ Scrapea backend y frontend (UP) — ⚠️ alerta falsa disparada |
-| 8 | `grafana` | https://grafana-production-01a76bf0.up.railway.app | ✅ Online, datasource y dashboard aprovisionados — ⚠️ revisar URL de Prometheus |
+| Servicio | URL | Estado verificado |
+|---|---|---|
+| `web-gestor-frontend` | https://web-gestor-frontend-production.up.railway.app | ✅ `/login` 200; integración Front → Back → MySQL |
+| `api-gestor-backend` | https://api-gestor-backend-production.up.railway.app | ✅ `/actuator/health` UP con `db: UP` (MySQL) |
+| `MySQL` | solo red privada | ✅ volumen `mysql-volume` |
+| `jenkins` | https://jenkins-production-e6a0bb43.up.railway.app | ✅ volumen `jenkins-volume`; Semgrep 1.187.0 y Trivy 0.76.2 en la imagen |
+| `sonarqube` | https://sonarqube-production-0d300f7b.up.railway.app | ✅ UP; Quality Gate PASSED en los 2 proyectos |
+| `sonar-db` | solo red privada | ✅ volumen `sonar-db-volume` |
+| `prometheus` | https://prometheus-production-4d1c2021.up.railway.app | ✅ 2/2 targets UP; 3 reglas de alerta |
+| `grafana` | https://grafana-production-01a76bf0.up.railway.app | ✅ dashboard de 10 paneles |
 
----
+| Criterio (peso) | Estado | Evidencia principal |
+|---|---|---|
+| Arquitectura (6 %) | ✅ | Figura 1 del informe + `docs/arquitectura-devops.png` |
+| IaC (12 %) | ✅ | `terraform import/apply` → *No changes*; Ansible `ok=17` |
+| Cloud (8 %) | ✅ | 8 servicios Online e integración verificada |
+| CI/CD, calidad y seguridad (10 %) | ✅ | 2 pipelines en verde; 65 + 49 pruebas; 100 % de cobertura; SonarQube, Semgrep y Trivy |
+| Monitoreo (7 %) | ✅ | Dashboard, 3 alertas y demo Inactive → Pending → Firing → Inactive |
+| Rendimiento (7 %) | ✅ | k6: p95 98 ms, 0 % de errores (2 corridas) |
+| Informe (5 %) | ✅ | `INFORME_TECNICO_UNIDAD_III.md` / `.docx` (falta pegar las capturas) |
+| Defensa (5 %) | ⏳ | Esta guía |
 
-## 1. Arquitectura: quién habla con quién
-
-```mermaid
-flowchart LR
-    DEV["Desarrollador\n(git push)"] --> GH["GitHub\nGestion-Proceso-Desarrollo-Software/admin-proyecto\nrama main"]
-
-    subgraph RAILWAY["Railway · proyecto ingenious-solace · entorno production"]
-        direction LR
-        JEN["Jenkins\n(CI: build, tests, JaCoCo,\nSonar, Trivy, smoke tests)"]
-        SQ["SonarQube\n(SAST + Quality Gate)"]
-        SQDB[("sonar-db\nPostgreSQL 15")]
-        FE["web-gestor-frontend\nSpring Boot + Thymeleaf\n:8080"]
-        BE["api-gestor-backend\nSpring Boot REST + JPA\n:8081"]
-        DB[("MySQL 8\ndbgestor")]
-        PROM["Prometheus\n(scrape cada 15s + alertas)"]
-        GRAF["Grafana\n(dashboard)"]
-    end
-
-    USER["Usuario /\nk6 (carga)"] -->|HTTPS| FE
-    USER -->|HTTPS API| BE
-    FE -->|"RestTemplate → BACKEND_URL"| BE
-    BE -->|"JDBC (SPRING_DATASOURCE_*)"| DB
-
-    GH -->|"webhook / auto-deploy\n(Railway construye el Dockerfile)"| FE
-    GH -->|auto-deploy| BE
-    GH -->|"checkout"| JEN
-    JEN -->|"mvn sonar:sonar + token"| SQ
-    SQ -->|JDBC| SQDB
-    JEN -->|"curl /actuator/health"| FE
-    JEN -->|"curl /actuator/health"| BE
-
-    PROM -->|"GET /actuator/prometheus"| BE
-    PROM -->|"GET /actuator/prometheus"| FE
-    GRAF -->|"PromQL (PROMETHEUS_URL)"| PROM
-
-    TF["Terraform + Ansible\n(desde tu PC)"] -.->|"crea servicios + variables\n(API Railway)"| RAILWAY
-    TF -.->|"smoke tests"| BE
-```
-
-**Flujo completo (lo que debes poder explicar con tus palabras):**
-
-1. Haces `git push` a `main` en GitHub.
-2. **Railway** detecta el commit y reconstruye backend y frontend con su `Dockerfile` multi-stage (JDK 21 → JRE 21 Alpine, usuario sin privilegios). Solo pone la nueva versión si `/actuator/health` responde 200 (*healthcheck* en `railway.json`).
-3. **Jenkins** ejecuta el pipeline (`Jenkinsfile` de la raíz): compila, corre pruebas JUnit, mide cobertura con JaCoCo, manda el análisis a **SonarQube** (que guarda resultados en **sonar-db**), escanea con **Trivy** y al final hace *smoke tests* contra las URLs de Railway.
-4. El usuario entra al **frontend**; el frontend no toca la BD, le pide todo al **backend** por HTTP (`BACKEND_URL`); el backend usa JPA contra **MySQL**.
-5. **Prometheus** lee cada 15 s `/actuator/prometheus` de backend y frontend y evalúa reglas de alerta (`alerts.yml`).
-6. **Grafana** consulta a Prometheus y dibuja el tablero (disponibilidad, CPU, memoria, RPS, latencia, pool de conexiones).
-7. **k6** genera carga controlada; mientras corre, en Grafana se ve el impacto. Los resultados (p95, throughput, errores) regresan como retroalimentación para el siguiente ciclo.
-8. **Terraform** declara los servicios y variables de Railway; **Ansible** configura el stack local y verifica el despliegue cloud.
+**Pendientes antes del viernes** (ninguno bloquea la demo):
+- Completar la portada del informe y pegar las capturas en el Anexo 12.3.
+- Anotar en el informe los resultados de Trivy (`reportes/trivy-*.txt` en Jenkins).
+- Clasificar los 18 issues de seguridad del backend en SonarQube.
+- Confirmar que el token de Railway que se expuso ya está **revocado**.
 
 ---
 
-## 2. Problemas detectados y cómo corregirlos (en este orden)
+## 2. Arquitectura: quién habla con quién
 
-> **Estado (1 dic 2026):** la parte de **código** de P1, P2, P3 y P5 ya está aplicada en el repositorio.
-> Lo que queda pendiente se hace **a mano en Railway**:
->
-> | Pendiente | Dónde |
-> |---|---|
-> | `git push` a `main` para que Prometheus y Jenkins tomen los cambios | tu terminal |
-> | Cambiar `PROMETHEUS_URL` de Grafana a `https://${{prometheus.RAILWAY_PUBLIC_DOMAIN}}` y probar con “Save & test” | Railway → grafana → Variables |
-> | Cambiar las contraseñas de Grafana y sonar-db (quedaron en el historial de Git); en sonarqube usar `${{sonar-db.POSTGRES_PASSWORD}}` y `${{sonar-db.POSTGRES_USER}}` | Railway → Variables |
-> | Montar volúmenes (P4) | Railway → *Attach volume* |
-> | Crear `iac/terraform/terraform.tfvars` (a partir de `terraform.tfvars.example`) y `.env` (a partir de `.env.example`) | tu PC (no se suben a Git) |
-> | Importar o aplicar Terraform (P6) | tu PC |
+![Arquitectura DevOps](arquitectura-devops.png)
 
-### 🔴 P1 — Prometheus tiene una alerta `MicroservicioCaido` disparada permanentemente (falso positivo)
-- **Evidencia:** en `https://prometheus-production-4d1c2021.up.railway.app/targets` el job `local-microservices` está **DOWN**: `lookup host.docker.internal ... no such host`.
-- **Diagnóstico:** `monitoring/prometheus.yml` se usa tanto en local (docker-compose) como en Railway. En Railway no existe `host.docker.internal`, así que esos 2 targets siempre están caídos y la regla `up == 0` se dispara.
-- **Corrección (✅ aplicada en código):** se separó la configuración:
-  1. `monitoring/prometheus.local.yml` = config local (incluye el job `local-microservices`).
-  2. `monitoring/prometheus.yml` (el que usa el `Dockerfile` de Railway) ya **no** tiene el bloque `local-microservices`.
-  3. `docker-compose.monitoring.yml` y `iac/terraform/variables.tf` (`prometheus_config_path`) apuntan a `prometheus.local.yml`.
-  4. Falta: `git push` → Railway redepliega Prometheus solo.
-- **Resultado esperado:** en `/targets` solo 2 targets, ambos UP; en `/alerts` la regla queda *inactive*.
-- **Esto va a la bitácora de incidencias** (es un ejemplo perfecto: problema → evidencia → diagnóstico → corrección → nueva ejecución).
+| Conexión | Cómo | Configuración |
+|---|---|---|
+| Usuario / k6 → Frontend | HTTPS público | Dominio de Railway |
+| Frontend → Backend | HTTP por la **red privada** de Railway | `BACKEND_URL = http://${{api-gestor-backend.RAILWAY_PRIVATE_DOMAIN}}:8081` |
+| Backend → MySQL | JDBC por red privada | `SPRING_DATASOURCE_*` = referencias a `${{MySQL.*}}` |
+| GitHub → Railway (CD) | Auto-deploy por push a `main` | *Watch patterns*: cada servicio se redespliega solo si cambia su carpeta |
+| GitHub → Jenkins (CI) | Checkout (*shallow clone*) | Jobs *Pipeline script from SCM* |
+| Jenkins → SonarQube | `sonar:sonar` + espera del Quality Gate | Servidor `SonarQube` configurado en Jenkins + credencial con el token |
+| SonarQube → sonar-db | JDBC por red privada | `SONAR_JDBC_URL` y `SONAR_JDBC_USERNAME` por referencia; contraseña solo en Railway |
+| Prometheus → Front/Back | HTTPS a `/actuator/prometheus` cada 15 s | `monitoring/prometheus.yml` |
+| Grafana → Prometheus | PromQL | `PROMETHEUS_URL = https://${{prometheus.RAILWAY_PUBLIC_DOMAIN}}` |
+| Terraform → Railway | API de Railway | `iac/terraform/` + `TF_VAR_railway_token` |
+| Ansible → todo | 17 verificaciones HTTPS | `iac/ansible/playbook-verify-cloud.yml` |
 
-### 🔴 P2 — Grafana: la URL de Prometheus en Terraform no coincide con la real
-- **Evidencia:** `iac/terraform/main.tf` pone `PROMETHEUS_URL = https://prometheus-production-9f07.up.railway.app`, pero el dominio real es `prometheus-production-4d1c2021.up.railway.app`.
-- **Qué hacer:**
-  1. En Railway → servicio `grafana` → *Variables* → `PROMETHEUS_URL`. Ponle la **referencia** (así nunca se desfasa):
-     `https://${{prometheus.RAILWAY_PUBLIC_DOMAIN}}`
-  2. ✅ Ya aplicado en `main.tf`: `{ name = "PROMETHEUS_URL", value = "https://$${{prometheus.RAILWAY_PUBLIC_DOMAIN}}" }`.
-  3. Entra a Grafana → *Connections → Data sources → Prometheus* → **Save & test** → debe decir *“Successfully queried the Prometheus API”*.
-- **Captura obligatoria:** ese mensaje verde.
-
-### 🔴 P3 — Contraseñas escritas en el repositorio (la rúbrica lo prohíbe)
-- **Evidencia:** `iac/terraform/main.tf` (contraseña de `sonar-db`/SonarQube y de Grafana), `docker-compose.monitoring.yml` (Grafana), `iac/ansible/playbook-infra.yml` (default `linux`).
-- **Corrección (✅ aplicada en código):**
-  - `main.tf`: la contraseña de sonar-db sale de `var.sonar_db_password` y la de Grafana de `var.grafana_admin_password` (ambas `sensitive`, sin valor por defecto). SonarQube usa referencias `${{sonar-db.POSTGRES_USER}}` / `${{sonar-db.POSTGRES_PASSWORD}}`. Hay una `precondition` que impide hacer `apply` sin la contraseña.
-  - `.gitignore` ignora `*.tfvars` (excepto `terraform.tfvars.example`) y `.env` (excepto `.env.example`).
-  - `docker-compose.monitoring.yml` lee `GRAFANA_ADMIN_PASSWORD` del `.env`.
-  - Ansible ya no trae `'linux'` por defecto: exige `DB_PASS` por variable de entorno cuando `IMPORT_DB=true`.
-  - **Pendiente tuyo:** como ya quedaron en el historial de Git, **cambia esas contraseñas en Railway** (Grafana y sonar-db). Documenta esto en la bitácora: “secreto detectado por Trivy/revisión → rotado y externalizado”.
-
-### 🟠 P4 — Jenkins, SonarQube y sonar-db no tienen volumen (se borran al redeplegar)
-- **Riesgo:** si Jenkins se redepliega (por ejemplo, por un push que toque `jenkins-docker/`), **pierdes jobs, credenciales y la configuración de SonarQube**. Lo mismo con los proyectos/tokens de SonarQube si se reinicia `sonar-db`.
-- **Corrección (hazlo HOY, antes de terminar de configurar):** Railway → servicio → clic derecho → *Attach volume*:
-  | Servicio | Mount path |
-  |---|---|
-  | `jenkins` | `/var/jenkins_home` |
-  | `sonar-db` | `/var/lib/postgresql/data` + variable `PGDATA=/var/lib/postgresql/data/pgdata` |
-  | `sonarqube` (opcional) | `/opt/sonarqube/data` |
-- ⚠️ Al montar el volumen el disco empieza **vacío**: tendrás que volver a configurar Jenkins (usuario admin, plugins, credenciales) y SonarQube (token). Por eso conviene hacerlo ya y no el jueves.
-
-### 🟠 P5 — El `Jenkinsfile` usa `docker run`/`docker build`, pero en Railway no hay Docker daemon
-- **Evidencia:** la imagen `jenkins-docker/Dockerfile` solo copia el **cliente** `docker`; Railway no permite Docker-in-Docker. Las etapas 4 (Trivy), 5 (Build Docker Images) y 6 (Deploy con `ghcr.io/railwayapp/cli`) del `Jenkinsfile` raíz van a fallar con *“Cannot connect to the Docker daemon”*.
-- **Corrección (✅ aplicada en el `Jenkinsfile` de la raíz):** ahora tiene 6 etapas:
-  1. Checkout & Prepare
-  2. Build + pruebas + JaCoCo 100 % del **backend**
-  3. Lo mismo para el **frontend** (en secuencia, no en paralelo, para no reventar la memoria del contenedor)
-  4. **SonarQube** con `withSonarQubeEnv('SonarQube')` y `sonar.qualitygate.wait=true`: el build falla si el Quality Gate no pasa, sin necesitar webhook
-  5. **Trivy** (v0.76.2, instalado en la imagen `jenkins-docker/Dockerfile` desde la imagen oficial `aquasec/trivy`): reporte en tabla y en JSON dentro de `reports/`
-  6. **Smoke tests** contra Railway: health del backend y del frontend, `/login` y `POST /buscarProyectos`
-  - Se quitaron *Build Docker Images* y *Deploy* porque la **CD la hace la integración GitHub → Railway** (cada push a `main` construye el `Dockerfile`). Así lo explicas: *“Jenkins es el CI y la compuerta de calidad; Railway es el CD”*.
-  - Ya no necesita la credencial `railway-token`. Las claves de proyecto de Sonar salen de los `pom.xml` (`Ejercicio5MyAPIGestor` y `Ejercicio5Cliente`).
-- El `Ejercicio5MyAPIGestor/Jenkinsfile` (con `docker inspect jenkins`) es del Jenkins **local** de la Unidad II; úsalo como evidencia histórica, no en Railway.
-
-### 🟡 P6 — Terraform tiene los recursos de Railway, pero no hay prueba de que se hayan aplicado
-- **Evidencia:** `enable_railway_cloud = false` por defecto y la URL de Prometheus no coincide → los servicios parecen creados a mano en el panel.
-- **Qué hacer para que valga el 12 % de IaC** (elige una):
-  - **Opción A (la más honesta y rápida):** importar lo que ya existe al estado de Terraform y demostrar que `terraform plan` no tiene diferencias:
-    ```powershell
-    cd iac/terraform
-    terraform init
-    terraform import 'railway_service.backend[0]' 60a10499-fec2-428b-a08d-ebca2094f98a
-    terraform import 'railway_service.frontend[0]' 705e7c62-93d2-4883-a9ea-512f9923002c
-    terraform plan -var enable_railway_cloud=true
-    ```
-    (Revisa en la documentación del provider `terraform-community-providers/railway` el formato de import de `railway_variable_collection`; si no lo soporta, deja que Terraform las reescriba con `apply`.)
-  - **Opción B:** crear un **entorno nuevo** en Railway (p. ej. `staging`) y hacer `terraform apply` completo contra él; captura cómo aparecen los servicios solos.
-  - En cualquier caso, ejecuta el **bloque local** (`terraform apply` → Prometheus + Grafana en Docker Desktop) y el **playbook de Ansible** contra Railway (sección 3.10).
-- Los IDs de proyecto/entorno/servicio no son secretos; el **token de Railway sí** (`$env:TF_VAR_railway_token`, nunca en archivos).
+**El flujo en una frase (apréndetela):**
+> *"Hago push a GitHub. Railway redespliega solo el servicio que cambió y no publica la versión nueva si su healthcheck falla. Jenkins compila, prueba con 100 % de cobertura, pasa SonarQube, Semgrep y Trivy, y verifica el despliegue. Prometheus vigila los servicios cada 15 segundos y dispara alertas. Grafana lo muestra. Terraform garantiza que la infraestructura es la que dice el código, y Ansible comprueba que todo funcione junto."*
 
 ---
 
 ## 3. Manual por componente
 
-Para cada componente: **qué es → con quién se conecta → qué variables debe tener → cómo verificarlo → qué mostrar en la demo.**
-Las variables se ponen en Railway → servicio → pestaña **Variables**. Usa siempre **referencias** `${{Servicio.VARIABLE}}`
-en lugar de copiar valores: si cambia un dominio o una contraseña, todo se actualiza solo.
+Para cada componente: **qué es → con quién se conecta → configuración → cómo verificarlo → qué mostrar.**
+Las variables están declaradas en `iac/terraform/railway.tf`. Si cambias una en el panel de Railway, `terraform plan` lo detecta.
 
-### 3.1 GitHub (control de versiones)
-- **Conecta con:** Railway (auto-deploy de backend, frontend, jenkins, prometheus, grafana desde `main`) y Jenkins (checkout).
-- **Cada servicio de Railway tiene un *Root Directory*** (Settings → Source):
-  `Ejercicio5MyAPIGestor`, `Ejercicio5Cliente`, `jenkins-docker`, `monitoring`, `monitoring/grafana`.
-- **Mostrar:** historial de commits con mensajes descriptivos (`git log --oneline`), estructura de carpetas, que los `Dockerfile`/IaC están versionados, y que **no** hay secretos.
+### 3.1 GitHub
+- **Repo:** https://github.com/Gestion-Proceso-Desarrollo-Software/admin-proyecto, rama `main`.
+- **Carpetas clave:**
 
-### 3.2 MySQL (base de datos de la aplicación)
-- **Conecta con:** solo el backend, por red privada (`MySQL.railway.internal:3306`).
-- **Variables que expone** (las crea Railway): `MYSQLHOST`, `MYSQLPORT`, `MYSQLDATABASE`, `MYSQLUSER`, `MYSQLPASSWORD`.
-- **Verificar:** Railway → `MySQL` → pestaña **Data** → tablas `usuario`, `proyectos`, `tareas`, `comentarios`, `asignaciones` con registros. El proyecto `id 197 "My API Rest"` ya existe.
-- **Mostrar:** la pestaña Data con las tablas; luego crear un proyecto desde el frontend y **refrescar** Data para ver la fila nueva (eso prueba la integración completa).
-
-### 3.3 Backend — `api-gestor-backend` (Spring Boot REST + JPA)
-- **Conecta con:** MySQL (salida), Frontend y k6 (entrada), Prometheus (le lee métricas), Jenkins (smoke test).
-- **Variables:**
-  | Variable | Valor recomendado |
+  | Carpeta | Contenido |
   |---|---|
-  | `SPRING_DATASOURCE_URL` | `jdbc:mariadb://${{MySQL.MYSQLHOST}}:${{MySQL.MYSQLPORT}}/${{MySQL.MYSQLDATABASE}}` |
-  | `SPRING_DATASOURCE_USERNAME` | `${{MySQL.MYSQLUSER}}` |
-  | `SPRING_DATASOURCE_PASSWORD` | `${{MySQL.MYSQLPASSWORD}}` |
-  | `JPA_DDL_AUTO` | `update` |
-  | `PORT` | `8081` |
-- **Verificar (en el navegador o PowerShell):**
+  | `Ejercicio5MyAPIGestor/` | Backend + su `Jenkinsfile` |
+  | `Ejercicio5Cliente/` | Frontend + su `Jenkinsfile` |
+  | `jenkins-docker/` | Imagen de Jenkins |
+  | `monitoring/` | Prometheus y Grafana |
+  | `iac/` | Terraform y Ansible |
+  | `performance/` | k6 |
+  | `docs/` | Manuales y análisis |
+
+- **Mostrar:**
+  - La pestaña *Pull requests → Closed*, con los PRs #1–#14: cada corrección quedó trazada con su descripción.
+  - Que el repo **no tiene secretos**: `.gitignore` excluye `.env`, `*.tfvars` y `*.tfstate`.
+
+### 3.2 MySQL
+- **Conecta con:** solo el backend, por red privada.
+- **Configuración:** imagen `mysql:8` con el comando de arranque de la plantilla de Railway y el volumen `mysql-volume` en `/var/lib/mysql`.
+- **Verificar:** Railway → `MySQL` → **Data**. Deben aparecer las tablas `usuario`, `proyectos`, `tareas`, `comentarios` y `asignaciones`; el proyecto 197 *My API Rest* ya existe.
+- **Mostrar:** crea un proyecto desde el frontend y **refresca** *Data* para ver la fila nueva. Eso demuestra la integración completa.
+
+### 3.3 Backend — `api-gestor-backend`
+- **Conecta con:** MySQL (salida); frontend, k6 y Ansible (entrada); Prometheus (métricas).
+- **Variables:** `PORT=8081`, `JPA_DDL_AUTO=update` y `SPRING_DATASOURCE_URL / USERNAME / PASSWORD`, todas por referencia a MySQL.
+- **Imagen:** `Dockerfile` multi-stage (JDK 21 para compilar → JRE 21 Alpine para correr, con el usuario sin privilegios `spring`).
+- **`railway.json`:** healthcheck en `/actuator/health` y reinicio `ON_FAILURE` con hasta 5 reintentos.
+- **Verificar:**
   ```powershell
   Invoke-RestMethod https://api-gestor-backend-production.up.railway.app/actuator/health
   ```
+- **Mostrar:** `/actuator/health` (salud + BD), `/actuator/prometheus` (métricas crudas) y *Deploy Logs* con el arranque de Spring Boot.
+
+### 3.4 Frontend — `web-gestor-frontend`
+- **Conecta con:** el backend por `BACKEND_URL` (red privada) y con el navegador.
+- **Patrón BFF:** el navegador **nunca** llama al backend. El JavaScript llama a rutas del frontend (`/consultarProyectos`, `/obtenerTareas`…) y `GestorController` las reenvía con `RestTemplate`. Así el backend no necesita CORS y la URL interna no se expone.
+- **Mostrar:** login → crear proyecto → abrir proyecto → crear tarea → comentar.
+
+### 3.5 sonar-db (PostgreSQL 15)
+- **Conecta con:** solo SonarQube, por red privada.
+- **Configuración:** `POSTGRES_USER=sonar`, `POSTGRES_DB=sonarqube` y `PGDATA=/var/lib/postgresql/data/pgdata`, con el volumen `sonar-db-volume`. **La contraseña vive solo en Railway.**
+- **Dato importante:** PostgreSQL solo aplica `POSTGRES_PASSWORD` **la primera vez** que inicializa el volumen. Por eso no se referencia desde SonarQube (incidencia 22).
+
+### 3.6 SonarQube
+- **Conecta con:** sonar-db (salida) y Jenkins (recibe los análisis y responde el Quality Gate).
+- **Configuración:** `SONAR_JDBC_URL` y `SONAR_JDBC_USERNAME` por referencia; `SONAR_JDBC_PASSWORD` solo en Railway; `SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true`.
+- **Proyectos:** `admin-proyectos-backend` y `admin-proyectos-frontend`.
+- **Mostrar:** el *Overview* de cada proyecto:
+  - Quality Gate **Passed** y cobertura **100 %**.
+  - *Issues* clasificados.
+  - Backend: seguridad D por 18 issues del código heredado; frontend: todo en A.
+
+### 3.7 Jenkins
+- **Imagen** (`jenkins-docker/Dockerfile`): `jenkins/jenkins:lts-jdk21` + **Trivy 0.76.2** (copiado de `aquasec/trivy`) + **Semgrep 1.187.0** (venv de Python). Railway no tiene Docker daemon, así que nada de `docker run` dentro de Jenkins.
+- **Volumen:** `jenkins-volume` en `/var/jenkins_home` con `RAILWAY_RUN_UID=0`, porque el volumen se monta como root.
+- **Configuración en Jenkins:**
+  - Plugins Pipeline, Git, JUnit y SonarQube Scanner.
+  - Credencial *Secret text* `sonar-token`.
+  - Servidor `SonarQube` (nombre exacto) con la URL pública de SonarQube.
+- **Jobs** (ambos *Pipeline script from SCM*, rama `*/main`, **Shallow clone depth 1**):
+
+  | Job | Script Path |
+  |---|---|
+  | `MicroservicioBackend` | `Ejercicio5MyAPIGestor/Jenkinsfile` |
+  | `MicroservicioFrontend` | `Ejercicio5Cliente/Jenkinsfile` |
+
+- **Etapas:** Verificar Entorno → Build, Test y JaCoCo (`-Pcobertura-100`) → SonarQube y Quality Gate (`sonar.qualitygate.wait=true`) → Semgrep → Trivy (`--offline-scan`) → Smoke Test Railway.
+- **Protecciones:** `disableConcurrentBuilds()` y `deleteDir()` al terminar, porque el disco es de 5 GB.
+- **Duración aproximada:** backend ~3–4 min; frontend ~4–5 min.
+- **Regla de oro:** corre **un job a la vez**.
+
+### 3.8 Prometheus
+- `monitoring/prometheus.yml`: scrape cada 15 s de `/actuator/prometheus` en el backend y el frontend (HTTPS).
+- `monitoring/alerts.yml`:
+
+  | Regla | Condición | Severidad |
+  |---|---|---|
+  | `MicroservicioCaido` | `up == 0` durante 30 s | critical |
+  | `AltaLatenciaHTTPP95` | p95 > 800 ms durante 1 min | warning |
+  | `TasaErrores5xx` | más del 5 % de respuestas 5xx durante 1 min | warning |
+
+- **Mostrar:** `/targets` (2/2 UP), `/alerts` (3 reglas) y, en *Graph*, la consulta `up`.
+
+### 3.9 Grafana
+- Datasource y dashboard **aprovisionados desde archivos** (`monitoring/grafana/`): si Grafana se recrea, todo vuelve solo.
+- **Dashboard *Admin-Proyectos (Railway Cloud)***, con 10 paneles:
+  - disponibilidad, CPU, pool HikariCP, peticiones por segundo y memoria heap;
+  - latencia media, **p95** (línea del SLO de 800 ms) y **errores 5xx**;
+  - **alertas FIRING** y tabla de detalle.
+- **Logs:** se ven en Railway (*Deploy Logs* / *HTTP Logs*), no en Grafana. No hay Loki: es una limitación declarada.
+
+### 3.10 Terraform + Ansible
+- **Terraform** (`iac/terraform/`): `railway.tf` declara los 8 servicios, 3 volúmenes y 7 colecciones de variables, e `imports.tf` adopta lo que ya existía.
+
   ```powershell
-  Invoke-RestMethod -Method Post https://api-gestor-backend-production.up.railway.app/buscarProyectos
+  cd "C:\INGENIERIA_4_AGOSTO-DIC2026\ENRIQUE\UNIDAD I\admin-proyectos\iac\terraform"
   ```
-  Debe salir `status: UP` con `db: UP (MySQL)` y la lista de proyectos en JSON.
-- **Mostrar:** `/actuator/health` (salud + BD), `/actuator/prometheus` (métricas crudas), *Deploy Logs* de Railway con el arranque de Spring (“Started Ejercicio5MyApiGestorApplication”), y el `Dockerfile` multi-stage.
-
-### 3.4 Frontend — `web-gestor-frontend` (Spring Boot + Thymeleaf)
-- **Conecta con:** Backend (sale por `BACKEND_URL`), usuario/navegador (entrada), Prometheus.
-- **Importante:** el navegador **no** llama al backend; el JavaScript llama a rutas del propio frontend (`/consultarProyectos`, `/obtenerTareas`…) y el `GestorController` las reenvía al backend con `RestTemplate`. Por eso no hay problemas de CORS.
-- **Variables:**
-  | Variable | Valor recomendado |
-  |---|---|
-  | `BACKEND_URL` | `http://${{api-gestor-backend.RAILWAY_PRIVATE_DOMAIN}}:8081` (red privada) — o `https://${{api-gestor-backend.RAILWAY_PUBLIC_DOMAIN}}` |
-  | `PORT` | `8080` |
-- **Verificar:** abre https://web-gestor-frontend-production.up.railway.app/login, inicia sesión, ve a *Inicio* y que aparezcan los proyectos (vienen de MySQL a través del backend).
-- **Mostrar (el demo funcional, 2 min):** registrar usuario → login → crear proyecto → abrir proyecto → crear tarea → agregar comentario → editar/eliminar. Después enseñar la fila en MySQL (3.2).
-
-### 3.5 sonar-db (PostgreSQL 15 para SonarQube)
-- **Conecta con:** solo SonarQube, por red privada (puerto 5432).
-- **Variables:** `POSTGRES_USER=sonar`, `POSTGRES_DB=sonarqube`, `POSTGRES_PASSWORD=<secreto, generado>`, `PGDATA=/var/lib/postgresql/data/pgdata` + volumen (P4).
-- **Mostrar:** solo explicarlo: “SonarQube necesita una BD propia para guardar historial de análisis; está aislada de la BD de la app”.
-
-### 3.6 SonarQube (calidad + SAST)
-- **Conecta con:** sonar-db (salida), Jenkins (le manda análisis; SonarQube responde el Quality Gate).
-- **Variables:**
-  | Variable | Valor |
-  |---|---|
-  | `SONAR_JDBC_URL` | `jdbc:postgresql://${{sonar-db.RAILWAY_PRIVATE_DOMAIN}}:5432/sonarqube` |
-  | `SONAR_JDBC_USERNAME` | `${{sonar-db.POSTGRES_USER}}` |
-  | `SONAR_JDBC_PASSWORD` | `${{sonar-db.POSTGRES_PASSWORD}}` |
-  | `SONAR_ES_BOOTSTRAP_CHECKS_DISABLE` | `true` |
-  | `PORT` | `9000` |
-- **Configurar una vez:** entrar con admin → cambiar contraseña → *My Account → Security → Generate token* (tipo *Global Analysis*). Ese token va a Jenkins, **nunca** al repo.
-- **(Opcional) Webhook para Quality Gate:** *Administration → Configuration → Webhooks →* `https://jenkins-production-e6a0bb43.up.railway.app/sonarqube-webhook/` (necesario si usas `waitForQualityGate`).
-- **Mostrar:** los 2 proyectos (backend y frontend) con Quality Gate **Passed**, cobertura importada de JaCoCo, y la pestaña *Issues / Security Hotspots* con hallazgos **clasificados** (corregido / falso positivo justificado).
-
-### 3.7 Jenkins (CI/CD)
-- **Conecta con:** GitHub (checkout), SonarQube (análisis), backend/frontend (smoke tests).
-- **Variables en Railway:** `PORT=8080`, `SONAR_HOST_URL=http://${{sonarqube.RAILWAY_PRIVATE_DOMAIN}}:9000`.
-  Si el análisis falla con *Connection refused* por la red privada, usa la pública: `https://${{sonarqube.RAILWAY_PUBLIC_DOMAIN}}`.
-- **Configurar en Jenkins (Manage Jenkins):**
-  1. *Plugins:* Pipeline, Git, JUnit, JaCoCo, SonarQube Scanner (este ya lo instalaste).
-  2. *Credentials → Secret text:* ID `sonar-token` (token de SonarQube).
-  3. *System → SonarQube servers:* nombre `SonarQube`, URL = la de `SONAR_HOST_URL`, token `sonar-token`.
-  4. Crea **dos jobs** (*New Item → Pipeline →* “Pipeline script from SCM” → Git → repo `https://github.com/Gestion-Proceso-Desarrollo-Software/admin-proyecto.git`, rama `*/main`):
-     | Job | Script Path | Proyecto en SonarQube |
-     |---|---|---|
-     | `MicroservicioBackend` | `Ejercicio5MyAPIGestor/Jenkinsfile` | `admin-proyectos-backend` |
-     | `MicroservicioFrontend` | `Ejercicio5Cliente/Jenkinsfile` | `admin-proyectos-frontend` |
-
-     Cada uno tiene estas etapas: Verificar Entorno → Build, Test y JaCoCo → SonarQube y Quality Gate → Semgrep (SAST) → Trivy (SCA) → Smoke Test en Railway. Semgrep y Trivy vienen instalados en la imagen `jenkins-docker/Dockerfile`, porque en Railway no hay Docker. El `Jenkinsfile` de la raíz es la versión integral (los dos módulos en un solo job) y es opcional.
-  5. El `Jenkinsfile` ya trae la corrección **P5**; solo necesita el servidor `SonarQube` configurado en el paso 3.
-- **Mostrar:** *Stage View* con todas las etapas en verde, *Console Output* (pruebas, `BUILD SUCCESS`), resultados JUnit (tendencia de pruebas), reporte JaCoCo archivado, reporte de Trivy archivado y el historial de ejecuciones (incluida alguna **fallida y luego corregida** — eso vale para la bitácora).
-
-### 3.8 Prometheus (métricas + alertas)
-- **Conecta con:** backend y frontend (los lee por HTTPS en `/actuator/prometheus`), Grafana (Grafana lo consulta).
-- **Archivos:** `monitoring/prometheus.yml` (targets) y `monitoring/alerts.yml` (reglas). Aplica **P1**.
-- **Verificar / Mostrar:**
-  - `/targets` → backend y frontend **UP**.
-  - `/alerts` → reglas `MicroservicioCaido` y `AltaLatenciaHTTPP95`.
-  - *Graph* → consulta `http_server_requests_seconds_count` o `up`.
-  - **Demostración de alerta (muy recomendable):** baja temporalmente la réplica del backend o cambia su healthcheck; en ~30-45 s la alerta pasa a *Pending* → *Firing*. Restaura y vuelve a *Inactive*. Captura las tres fases.
-
-### 3.9 Grafana (tablero)
-- **Conecta con:** Prometheus (datasource `prometheus-gestor-uid`, URL en `PROMETHEUS_URL`).
-- **Variables:** `GF_SECURITY_ADMIN_USER`, `GF_SECURITY_ADMIN_PASSWORD` (secreto), `GF_USERS_ALLOW_SIGN_UP=false`, `PORT=3000`, `PROMETHEUS_URL=https://${{prometheus.RAILWAY_PUBLIC_DOMAIN}}` (P2).
-- **Dashboard aprovisionado:** “Admin-Proyectos (Railway Cloud)” con 6 paneles: disponibilidad (`up`), CPU, pool HikariCP, RPS, memoria heap, latencia media.
-- **Mejora sugerida (5 min, sube puntos en “errores”):** agrega un panel de **tasa de errores 5xx**:
-  `sum(rate(http_server_requests_seconds_count{environment="railway-cloud",status=~"5.."}[1m])) by (application)`
-  y uno de **latencia p95**:
-  `histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{environment="railway-cloud"}[1m])) by (le, application))`
-  (para que p95 tenga datos, agrega en ambos `application.properties`: `management.metrics.distribution.percentiles-histogram.http.server.requests=true`).
-- **Logs:** Grafana no tiene Loki aquí; los **registros** se muestran en Railway → servicio → *Deploy Logs* / *HTTP Logs* (filtra por `@status:500`). Explícalo así.
-- **Mostrar:** el dashboard **mientras corre k6** (las gráficas de RPS y latencia suben), “Save & test” del datasource, y las alertas de Prometheus.
-
-### 3.10 Terraform + Ansible (IaC)
-- **Terraform** (`iac/terraform`): bloque A = Prometheus + Grafana locales en Docker; bloque B = 7 servicios de Railway + sus variables (MySQL se creó desde la plantilla de Railway y se referencia).
   ```powershell
-  cd iac/terraform
-  terraform init
-  terraform validate
+  $env:TF_VAR_railway_token = "<token>"   # escríbelo ANTES de proyectar la pantalla
+  ```
+  ```powershell
   terraform plan
-  terraform apply
   ```
-  Con Railway: `$env:TF_VAR_railway_token="..."; terraform plan -var enable_railway_cloud=true -var railway_project_id=4f5d54cb-3de0-4dd3-99e6-d09adad22445 -var railway_environment_id=d5776eb7-2902-4995-ae04-2e3da3838e3b` (ver **P6**).
-- **Ansible** (`iac/ansible`, en Windows córrelo desde **WSL**):
+  → Debe responder: **`No changes. Your infrastructure matches the configuration.`**
+- **Ansible** (WSL Ubuntu):
   ```bash
-  cd iac/ansible
+  cd "/mnt/c/INGENIERIA_4_AGOSTO-DIC2026/ENRIQUE/UNIDAD I/admin-proyectos/iac/ansible"
   ansible-playbook -i inventory.ini playbook-verify-cloud.yml
   ```
-  Verifica health del backend y frontend en Railway, `/actuator/prometheus`, `POST /buscarProyectos` y `GET /login`.
-- **Justificación que te van a pedir:** *Terraform* = **aprovisionamiento** declarativo (qué recursos existen y con qué variables); *Ansible* = **configuración y verificación** (levantar stack local, importar el dump SQL, smoke tests post-despliegue). Se complementan.
-- **Mostrar:** el código, la salida de `terraform plan/apply` y la salida verde de `ansible-playbook` (`ok=… failed=0`).
+  → `ok=17 changed=0 unreachable=0 failed=0` en unos 30 s.
 
-### 3.11 k6 (rendimiento)
-- **Conecta con:** frontend y backend públicos (solo **tus** servicios — la rúbrica lo exige).
-  ```powershell
-  k6 run -e FRONTEND_URL=https://web-gestor-frontend-production.up.railway.app -e BACKEND_URL=https://api-gestor-backend-production.up.railway.app --summary-export performance/k6-summary.json performance/k6-load-test.js
-  ```
-- Escenario: 50 s, rampa 5 → 15 → 20 usuarios virtuales. Umbrales: errores < 2 %, p95 < 800 ms, p99 < 1500 ms.
-- **Mostrar / reportar:** tabla con `http_reqs` (throughput, req/s), `http_req_duration` avg/p90/**p95**/p99, `http_req_failed` (tasa de error), checks ✓/✗ y si los *thresholds* pasaron. Pon junto una captura de Grafana del mismo intervalo y **escribe el análisis**: qué endpoint fue el más lento, si hubo errores y por qué, y qué mejorarías (índices en BD, caché, réplicas).
-
----
-
-## 4. Cómo debe funcionar todo junto (prueba de extremo a extremo)
-
-Haz esta secuencia el jueves como ensayo; si todo pasa, estás listo:
-
-1. Cambio pequeño en el código (p. ej. un texto en `login.html`) → `git commit` → `git push`.
-2. Railway: el frontend muestra un **nuevo deployment** (Building → Deploying → Active) y el cambio se ve en la URL.
-3. Jenkins: *Build Now* (o webhook) → todas las etapas en verde.
-4. SonarQube: nuevo análisis con la fecha de hoy, Quality Gate Passed.
-5. Frontend: login → crear proyecto → aparece en MySQL (pestaña Data).
-6. Prometheus `/targets`: 2/2 UP. Grafana: dashboard con datos.
-7. Corre k6 → Grafana muestra el pico de RPS → k6 termina con thresholds ✓.
-8. (Opcional) provoca la alerta y restáurala.
-9. `ansible-playbook playbook-verify-cloud.yml` → `failed=0`.
+### 3.11 k6
+```powershell
+cd "C:\INGENIERIA_4_AGOSTO-DIC2026\ENRIQUE\UNIDAD I\admin-proyectos"
+```
+```powershell
+k6 run -e FRONTEND_URL=https://web-gestor-frontend-production.up.railway.app -e BACKEND_URL=https://api-gestor-backend-production.up.railway.app performance/k6-load-test.js
+```
+- **Escenario:** 50 s, de 0 a 20 usuarios virtuales.
+- **Resultados:**
+  - 1.ª corrida: 1710 peticiones, 33.8 req/s, **0 % de errores**, **p95 98.23 ms**, p99 150.56 ms.
+  - 2.ª corrida: p95 **97.04 ms**.
+- **Análisis completo:** `docs/ANALISIS_RENDIMIENTO_K6.md`.
 
 ---
 
-## 5. Guion de la demostración presencial (≈15 min) mapeado a la rúbrica
+## 4. Prueba de extremo a extremo (ensayo del jueves)
 
-| Min | Qué muestras | Dónde | Criterio (peso) |
+Hazla completa una vez el **jueves 3** para llegar segura al viernes:
+
+| # | Paso | Resultado esperado |
+|---|---|---|
+| 1 | Railway: vista del proyecto | 8 servicios en verde (*Online*) |
+| 2 | Frontend: login → crear proyecto → tarea → comentario | Todo se guarda; la fila aparece en MySQL → *Data* |
+| 3 | Jenkins: *Build Now* en **MicroservicioBackend** y, cuando termine, en **MicroservicioFrontend** | Las 6 etapas en verde en ambos |
+| 4 | SonarQube | Análisis con la fecha de hoy; Quality Gate Passed |
+| 5 | Prometheus `/targets` y `/alerts` | 2/2 UP · Inactive (3) |
+| 6 | k6 con Grafana abierto | Pico visible en RPS; umbrales ✓ |
+| 7 | `terraform plan` | *No changes* |
+| 8 | `ansible-playbook … verify-cloud` | `ok=17 failed=0` |
+
+Si algún paso falla, revisa la sección 7 o la bitácora del informe: probablemente ya pasó antes y está documentado cómo se resolvió.
+
+---
+
+## 5. Preparación de la defensa
+
+### 5.1 La noche anterior
+- [ ] Haz la prueba de extremo a extremo (sección 4).
+- [ ] Deja **un build reciente en verde** en cada job de Jenkins: es tu respaldo si en vivo tarda o falla.
+- [ ] Ten **impreso o en PDF** el informe con las capturas: es tu plan B si no hay internet.
+- [ ] Crea un token de Railway para la demo, guárdalo en tu gestor de contraseñas y **revócalo después** de la defensa.
+- [ ] Revisa que tengas instalado y funcionando: k6, Terraform y Ansible en WSL.
+
+### 5.2 Treinta minutos antes
+1. Abre **dos ventanas de PowerShell** y una de WSL **antes de conectar el proyector**:
+   - PowerShell 1: `cd …\iac\terraform` y define `$env:TF_VAR_railway_token`. **El token no debe verse en la pantalla proyectada.** Después ejecuta `Clear-Host`.
+   - PowerShell 2: `cd …\admin-proyectos` (para k6).
+   - WSL: `cd …/iac/ansible`.
+2. Abre estas pestañas en el navegador, en este orden:
+
+   | # | Pestaña |
+   |---|---|
+   | 1 | Railway (vista del proyecto) |
+   | 2 | Frontend `/login` |
+   | 3 | Jenkins (dashboard) |
+   | 4 | SonarQube (Projects) |
+   | 5 | Prometheus `/alerts` |
+   | 6 | Grafana (dashboard, *Last 15 minutes*, refresco 5 s) |
+   | 7 | GitHub (PRs cerrados) |
+   | 8 | El informe |
+
+3. Entra al frontend y a Grafana **una vez**, para que estén "despiertos" y no tarden en cargar.
+4. Cierra todo lo personal: correo, chats, notificaciones.
+
+---
+
+## 6. Guion de la demostración (15 min)
+
+**Consejo general:** narra el **flujo**, no las herramientas. Por cada componente di *qué problema resuelve* y *qué evidencia lo prueba*.
+
+| Min | Qué haces en pantalla | Qué dices (idea clave) | Criterio |
 |---|---|---|---|
-| 0-2 | Diagrama (sección 1) y explicación del flujo | Informe / este manual | Arquitectura DevOps (6 %) |
-| 2-4 | Panel de Railway con los 8 servicios, variables con referencias `${{…}}`, volúmenes | Railway | Despliegue cloud (8 %) |
-| 4-6 | App funcionando: login, crear proyecto/tarea; fila nueva en MySQL; `/actuator/health` | Frontend, Railway Data | Despliegue cloud e integración (8 %) |
-| 6-8 | `terraform plan`/`apply` y `ansible-playbook` en vivo (o salida guardada) | Terminal | IaC (12 %) |
-| 8-10 | Pipeline: Stage View, JUnit, JaCoCo, SonarQube Quality Gate, reporte Trivy | Jenkins + SonarQube | CI/CD, calidad y seguridad (10 %) |
-| 10-13 | Targets y alertas en Prometheus; dashboard Grafana mientras corre k6; logs en Railway | Prometheus, Grafana, Railway | Monitoreo (7 %) + Rendimiento (7 %) |
-| 13-15 | Bitácora: 2-3 incidencias reales (P1, P3, P5) con antes/después; preguntas | Informe | Informe (5 %) + Defensa (5 %) |
+| **0–1** | **Lanza `Build Now` en MicroservicioBackend** (corre mientras hablas). Muestra el diagrama del informe. | "Este es el circuito: GitHub → Railway (CD) → Jenkins (CI y calidad) → Prometheus/Grafana → k6 → retroalimentación. Todo está definido como código." | Arquitectura 6 % |
+| **1–3** | Railway: los 8 servicios, sus volúmenes y las variables con `${{…}}` (sin mostrar valores). | "Cada servicio tiene su origen (imagen o carpeta del repo). Las credenciales viajan por referencia y nunca están escritas en el código." | Cloud 8 % |
+| **3–5** | Frontend: login → crear proyecto → tarea. Railway → MySQL → *Data*: la fila nueva. Backend `/actuator/health` con `db: UP`. | "El navegador solo habla con el frontend; el frontend llama al backend por la red privada, y el backend guarda en MySQL. Aquí está la fila que acabo de crear." | Integración 8 % |
+| **5–7** | PowerShell: `terraform plan` → **No changes**. Abre `railway.tf` e `imports.tf`. WSL: `ansible-playbook` → **ok=17 failed=0**. | "Terraform describe los 8 servicios, volúmenes y variables; el plan confirma que la nube es igual al código. Ansible verifica el circuito completo en 30 segundos." | IaC 12 % |
+| **7–10** | Jenkins: el build que lanzaste (*Stage View*), *Test Result* y artefactos de Semgrep y Trivy. SonarQube: Overview de los 2 proyectos. | "65 y 49 pruebas, 100 % de cobertura obligatoria, el Quality Gate bloquea el build, Semgrep revisa OWASP y Trivy las dependencias. Este hallazgo de Semgrep lo clasificamos como riesgo aceptado porque…" | CI/CD 10 % |
+| **10–13** | Prometheus `/alerts`. **Falla en vivo:** Railway → frontend → ⋮ → **Remove**. Mientras esperas el *Pending/Firing*, muestra Grafana (CPU, memoria, p95, errores). Luego **Redeploy**. | "Simulo una caída: en 30 segundos la alerta pasa a Firing y Grafana marca DOWN. Reviso los logs en Railway, redespliego y se resuelve sola." | Monitoreo 7 % |
+| **13–14** | PowerShell: corre **k6** (50 s) con Grafana visible. | "20 usuarios concurrentes: p95 alrededor de 98 ms contra un SLO de 800, 0 % de errores. La latencia es casi toda red; el servidor tarda unos 20 ms." | Rendimiento 7 % |
+| **14–15** | Bitácora del informe: 2 o 3 incidencias. Cierre. | "Las fallas más interesantes fueron de plataforma: disco lleno, falta de Docker daemon y rate limiting. Y el `terraform plan` nos evitó romper SonarQube antes de aplicar." | Informe y defensa 10 % |
 
-**Preguntas probables del profe y respuesta corta:**
-- *¿Por qué Terraform y Ansible?* → Terraform crea/declara la infraestructura (idempotente, con estado); Ansible configura y verifica lo que ya existe.
-- *¿Por qué el frontend no llama directo al backend desde el navegador?* → patrón BFF: el frontend Spring reenvía con `RestTemplate`, oculta el backend y evita CORS.
-- *¿Cómo manejas secretos?* → variables de entorno en Railway con referencias, credenciales de Jenkins, `terraform.tfvars` ignorado, Trivy escanea secretos.
-- *¿Qué pasa si se cae el backend?* → Railway lo reinicia (`ON_FAILURE`, 5 reintentos), el healthcheck evita desplegar versiones rotas y Prometheus dispara `MicroservicioCaido`.
-- *¿Por qué JaCoCo al 100 %?* → perfil `cobertura-100`; las exclusiones (si hay) están justificadas en `evidencias/documentos/Explicacion_Cobertura_JaCoCo.md`.
+**Incidencias recomendadas para contar** (elige 2 o 3; cada una en 30 segundos con el esquema problema → evidencia → causa → solución → resultado):
+1. **El plan que habría roto SonarQube (incidencia 22).** Demuestra para qué sirve `terraform plan`.
+2. **Disco lleno en Jenkins (14 y 19).** Diagnóstico con métricas, carpeta por carpeta, y prevención en el código.
+3. **Falso positivo de alerta (5).** Configuración local mezclada con la de la nube.
+
+**Si sobra tiempo:** muestra un PR (por ejemplo, el #13) para enseñar la trazabilidad: descripción de la incidencia, corrección y verificación.
 
 ---
 
-## 6. Checklist de evidencias para el informe (lunes 7)
+## 7. Plan B si algo falla en vivo
 
-Nombra cada captura con fecha y criterio, p. ej. `U3-CLOUD-01_railway-8-servicios_2026-12-03.png`.
+| Si pasa esto… | Haz esto |
+|---|---|
+| El build de Jenkins tarda demasiado o falla | Muestra el **último build en verde** (dejaste uno la noche anterior) y explica que el CI tarda unos 4 min. Si falla, lee el error: es una oportunidad para mostrar diagnóstico. |
+| Jenkins dice *Waiting for next available executor* | Disco lleno o nodo offline. Explica la incidencia 14 y muestra la captura del Script Console. |
+| La alerta tarda en pasar a Firing | Espera unos 45 s (scrape de 15 s + `for: 30s`) mientras explicas Grafana. Si no hay tiempo, muestra las capturas C19–C24. |
+| El frontend no vuelve tras el Redeploy | Railway → frontend → Deployments → **Redeploy** del último *Success*. Mientras tanto, sigue con k6 contra el backend. |
+| `terraform plan` muestra cambios | No apliques en vivo. Explica qué detectó (es justo para lo que sirve) y muestra la captura C5 (*No changes*). |
+| Falla el internet o Railway | Usa el informe en PDF con las 30 capturas y narra el flujo con el diagrama. |
+| El profe pide ver un secreto | No lo muestres: explica que vive en Railway o en las credenciales de Jenkins y que el repo no lo contiene. Eso también se evalúa. |
 
-- [ ] **Arquitectura:** diagrama + justificación de cada herramienta.
-- [ ] **IaC:** código de `iac/`, salida de `terraform init/validate/plan/apply`, salida de Ansible, captura de recursos creados.
-- [ ] **Cloud:** panel de Railway (8 servicios Online), variables (con valores ocultos), `/actuator/health` de backend (con `db: UP`) y frontend, app funcionando, fila en MySQL.
-- [ ] **CI/CD:** Stage View verde, Console Output, historial de builds (con una falla corregida), JUnit, JaCoCo.
-- [ ] **Calidad/seguridad:** SonarQube Quality Gate de ambos proyectos, issues clasificados, reporte Trivy (`trivy-backend.json`, `trivy-frontend.json` o el del pipeline) y tabla de hallazgos con decisión (corregido / falso positivo / aceptado).
-- [ ] **Monitoreo:** Prometheus targets 2/2 UP, reglas de alerta, alerta en Firing → resuelta, dashboard Grafana con CPU, memoria, disponibilidad, errores, latencia; logs de Railway.
-- [ ] **Rendimiento:** script k6, `k6-summary.json`, tabla de resultados (p95, throughput, errores), captura de Grafana durante la prueba, análisis y conclusiones.
-- [ ] **Bitácora de incidencias** (formato: problema → evidencia → diagnóstico → corrección → nueva ejecución → resultado). Candidatas reales: P1 (alerta falsa), P2 (URL Prometheus), P3 (secretos en repo), P4 (sin volúmenes), P5 (sin Docker daemon en Railway), y las que ya tienes de Sonar/Trivy (contraseña `linux` en `application.properties`).
-- [ ] **Conclusiones y limitaciones:** p. ej. sin trazas distribuidas (OpenTelemetry no aplicado), Jenkins en un solo nodo sin Docker, plan gratuito de Railway con recursos limitados, sin Loki (logs en Railway).
-- [ ] **Referencias verificables:** URL del repo, URLs de Railway, versiones (Java 21, Spring Boot 3.2.5, Prometheus 2.51, Grafana 10.4.1, SonarQube 26.5).
+---
+
+## 8. Banco de preguntas del profesor
+
+### Arquitectura y cloud
+- **¿Por qué Railway y no AWS/Azure?**
+  - PaaS que construye desde el `Dockerfile` y despliega desde GitHub.
+  - Red privada, HTTPS automático, volúmenes y healthchecks sin administrar servidores.
+  - Para el alcance del proyecto da lo necesario a costo bajo. Además tiene provider de Terraform, así que la infraestructura también es código.
+- **¿Por qué el frontend no llama directo al backend desde el navegador?**
+  - Patrón *Backend for Frontend*: el frontend reenvía con `RestTemplate`.
+  - El backend no se expone al navegador, no hay CORS y la comunicación interna va por la red privada.
+- **¿Qué pasa si se cae el backend?**
+  - Railway lo reinicia (`ON_FAILURE`, 5 reintentos).
+  - El healthcheck impide publicar una versión que no arranca.
+  - Prometheus dispara `MicroservicioCaido` en unos 30–45 s.
+- **¿Cómo se comunican los servicios y cómo encuentran sus direcciones?**
+  - Por la red privada de Railway, con nombres `*.railway.internal`.
+  - Las direcciones se inyectan con variables de referencia como `${{api-gestor-backend.RAILWAY_PRIVATE_DOMAIN}}`, así que nunca están escritas a mano.
+
+### IaC
+- **¿Por qué Terraform y Ansible, si parecen hacer lo mismo?**
+  - Terraform **aprovisiona y configura recursos** de forma declarativa y con estado (qué existe).
+  - Ansible **ejecuta tareas y verificaciones** sin agente (si funciona).
+  - Son complementarios.
+- **¿Los servicios se crearon con Terraform?**
+  - Una primera versión los aprovisionó con el provider 0.4 (su estado mostraba 14 recursos).
+  - Al actualizar a 0.6.3 los **importamos** con bloques `import`, sin recrearlos.
+  - Hoy `terraform plan` dice *No changes*: el código es la fuente de verdad.
+- **¿Qué es el estado de Terraform y dónde está?**
+  - Es el registro de qué recursos administra Terraform y con qué atributos (`terraform.tfstate`).
+  - Es local y está en `.gitignore`, porque puede contener valores sensibles.
+  - Mejora futura: un *backend remoto* con bloqueo.
+- **¿Cómo manejas los secretos en Terraform?**
+  - El token entra por variable de entorno (`TF_VAR_railway_token`).
+  - Las credenciales entre servicios son referencias, y las 3 contraseñas literales viven solo en Railway.
+  - Comprobamos en el código del provider que solo toca las variables listadas.
+- **¿Qué es la idempotencia y cómo la demuestras?**
+  - Aplicar varias veces da el mismo resultado.
+  - Evidencia: el segundo `terraform plan` dice *No changes*, y Ansible da `changed=0`.
+
+### CI/CD, calidad y seguridad
+- **¿Dónde está el CD si Jenkins no despliega?**
+  - La integración GitHub → Railway despliega cada push a `main`, con *watch patterns* por servicio y healthcheck.
+  - Jenkins es la compuerta de calidad (CI) y verifica el despliegue con los smoke tests.
+- **¿Por qué 100 % de cobertura? ¿No es excesivo?**
+  - Es una política del curso: el perfil `cobertura-100` mide **métodos**.
+  - La única exclusión es `*Application.java`, que solo tiene `main`.
+  - Ojo: cobertura alta no garantiza buenas pruebas. Por eso hay pruebas de integración con H2 y MockMvc.
+- **¿Qué diferencia hay entre SonarQube, Semgrep y Trivy?**
+  - **SonarQube:** calidad y SAST, con historial y Quality Gate.
+  - **Semgrep:** SAST con reglas OWASP, Java y de secretos.
+  - **Trivy:** SCA (vulnerabilidades de dependencias), secretos y misconfiguraciones.
+- **El backend tiene seguridad D en SonarQube, ¿por qué pasa el Quality Gate?**
+  - El gate *Sonar way* evalúa el **código nuevo**, y esos issues son del código heredado.
+  - Están clasificados en el informe (7.3); el siguiente paso es corregirlos.
+- **¿Qué hiciste con el hallazgo de Semgrep?**
+  - Riesgo aceptado: solo se exponen `health`, `info`, `metrics` y `prometheus`.
+  - Railway y Prometheus los necesitan, y no se exponen `env`, `heapdump` ni `shutdown`.
+- **¿Por qué no se usa Docker dentro de Jenkins?**
+  - Railway no ofrece Docker daemon dentro de los contenedores.
+  - Las herramientas van instaladas en la imagen, y la construcción de imágenes la hace Railway.
+
+### Monitoreo y rendimiento
+- **¿Qué es el p95 y por qué lo usan?**
+  - El 95 % de las peticiones tarda eso o menos.
+  - Refleja la experiencia de casi todos los usuarios sin que un caso aislado lo distorsione, como pasa con el promedio.
+- **¿Cómo sabe Prometheus que algo está caído?**
+  - Si no puede leer `/actuator/prometheus`, la métrica `up` vale 0.
+  - Si sigue así 30 s (`for`), la alerta pasa a Firing.
+- **¿Por qué Grafana marca ~7 req/s y k6 34 req/s?**
+  - El panel separa por endpoint: 5 endpoints × ~7 ≈ 34.
+  - Además, Grafana promedia en ventanas de 1 min.
+- **¿Qué mejorarías?**
+  - Paginación en `findAll()`, índices en `tareas.id_proyecto` y `open-in-view=false`.
+  - Alertmanager para notificar, OpenTelemetry para trazas y Loki para logs.
+  - k6 dentro del pipeline.
+- **¿Por qué no hiciste una prueba de estrés más fuerte?**
+  - La rúbrica pide carga **controlada** en entornos propios y sin afectar a terceros.
+  - La prueba demostró que se cumplen los SLO; buscar el punto de quiebre es el siguiente paso.
+
+### Proceso
+- **¿Cuál fue el problema más difícil?**
+  - El disco de 5 GB de Jenkins: el repo pesa ~2.2 GB por copia por las imágenes y videos del frontend.
+  - Se diagnosticó por carpeta con el Script Console y se resolvió con *shallow clone*, `deleteDir()` y el borrado de copias.
+- **¿Cómo garantizas trazabilidad?**
+  - Cada cambio entró por un PR con incidencia, causa y verificación (#1–#14).
+  - La bitácora del informe enlaza cada incidencia con su PR.
+
+---
+
+## 9. Checklist de entrega (lunes 7)
+
+- [ ] **Informe** (`INFORME_TECNICO_UNIDAD_III.docx`):
+  - [ ] portada completa;
+  - [ ] 30 capturas pegadas en el Anexo 12.3;
+  - [ ] resultados de Trivy anotados;
+  - [ ] issues de SonarQube clasificados;
+  - [ ] índice actualizado (clic derecho → Actualizar campo).
+- [ ] Exportar el informe a **PDF**: Archivo → Exportar.
+- [ ] **Repositorio:** todos los PRs en `main` y sin secretos.
+- [ ] **Reportes originales:**
+  - [ ] `performance/k6-summary.json` y `k6-report.html`;
+  - [ ] artefactos de Jenkins (Semgrep, Trivy, JaCoCo) descargados de *Build Artifacts*.
+- [ ] **Portafolio** (Unidades I, II y III): evidencias ordenadas, con fecha y contexto técnico; no bastan capturas sueltas.
+- [ ] **Seguridad:**
+  - [ ] token de demo revocado;
+  - [ ] las capturas no muestran valores de variables, contraseñas ni tokens.
