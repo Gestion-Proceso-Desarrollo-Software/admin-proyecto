@@ -119,7 +119,9 @@ public class GestorController {
 	@PostMapping("/verificarLogin")
 	public ResponseEntity<Usuario> verificarUsuario(@RequestBody Usuario paramUser) {
 		String urlservicebd = backendUrl + "/getUsuarioLogin";
-		return template.postForEntity(urlservicebd, paramUser, Usuario.class);
+		// Se devuelve solo el cuerpo: reenviar las cabeceras del backend
+		// (Transfer-Encoding: chunked) hace que el proxy de Railway responda 502.
+		return ResponseEntity.ok(template.postForObject(urlservicebd, paramUser, Usuario.class));
 	}
 
 	@PostMapping("/consultarUsuarios")
@@ -219,13 +221,13 @@ public class GestorController {
 	@PostMapping("/verificarTarea")
 	public ResponseEntity<Integer> verificarTarea(@RequestBody Tareas paramName) {
 		String urlservicebd = backendUrl + "/addTareas";
-		return template.postForEntity(urlservicebd, paramName, Integer.class);
+		return ResponseEntity.ok(template.postForObject(urlservicebd, paramName, Integer.class));
 	}
 
 	@PostMapping("/cambiosTareas")
 	public ResponseEntity<Integer> cambiosTareas(@RequestBody Tareas paramDatos) {
 		String urlservicebd = backendUrl + "/addTareas";
-		return template.postForEntity(urlservicebd, paramDatos, Integer.class);
+		return ResponseEntity.ok(template.postForObject(urlservicebd, paramDatos, Integer.class));
 	}
 
 	@PostMapping("/consultarTareas")

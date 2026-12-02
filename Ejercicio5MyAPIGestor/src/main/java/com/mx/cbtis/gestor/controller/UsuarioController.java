@@ -55,7 +55,9 @@ public class UsuarioController {
 	@PostMapping("/addUsuario")
 	public int addUsuario(@RequestBody Usuario usuario) {
 		int flag = 0;
-		if(usuario != null) {
+		// No se registra dos veces el mismo correo (un doble clic creaba duplicados
+		// y el login fallaba con "Query did not return a unique result").
+		if(usuario != null && usuariotable.countByCorreo(usuario.getCorreo_electronico()) == 0) {
 			usuariotable.save(usuario);
 			flag = 1;
 		}
