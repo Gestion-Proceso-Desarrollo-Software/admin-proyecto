@@ -1,9 +1,16 @@
 ---
+# ==============================================================================
+# Verificacion post-despliegue de TODO el circuito DevOps en Railway Cloud.
+# Ejecutar (WSL / Linux):
+#   ansible-playbook -i inventory.ini playbook-verify-cloud.yml
+# Falla (failed>0) si cualquier componente o integracion no responde como debe.
+# ==============================================================================
 - name: Smoke Tests y Verificacion Post-Despliegue en Railway Cloud
   hosts: local_devops
   gather_facts: false
 
   tasks:
+    # ---------------------------- Backend + MySQL -----------------------------
     - name: 1. Verificar Healthcheck Actuator del Backend (Ejercicio5MyAPIGestor)
       ansible.builtin.uri:
         url: "{{ railway_backend_url }}/actuator/health"
@@ -15,12 +22,13 @@
       delay: 10
       until: backend_health.status == 200
 
-    - name: 2. Validar que el estado del Backend sea UP
+    - name: 2. Validar que el Backend y su conexion a MySQL esten UP
       ansible.builtin.assert:
         that:
-          - "'\"status\":\"UP\"' in backend_health.content"
-        fail_msg: "El Backend en Railway no reporta estado UP"
-        success_msg: "Backend Ejercicio5MyAPIGestor saludable (UP)"
+          - backend_health.json.status == "UP"
+          - backend_health.json.components.db.status == "UP"
+        fail_msg: "El Backend o su base de datos MySQL no reportan estado UP"
+        success_msg: "Backend UP y base de datos {{ backend_health.json.components.db.details.database }} UP"
 
     - name: 3. Verificar endpoint Prometheus del Backend
       ansible.builtin.uri:
@@ -34,9 +42,11 @@
         method: POST
         headers:
           Content-Type: "application/json"
+        return_content: true
         status_code: 200
       register: proyectos_api
 
+    # ------------------------------- Frontend ---------------------------------
     - name: 5. Verificar Healthcheck Actuator del Frontend (Ejercicio5Cliente)
       ansible.builtin.uri:
         url: "{{ railway_frontend_url }}/actuator/health"
@@ -53,10 +63,92 @@
         status_code: 200
       register: login_page
 
-    - name: 7. Resumen de verificacion Cloud
+    - name: 7. Integracion Frontend -> Backend -> MySQL (POST /consultarProyectos)
+      ansible.builtin.uri:
+        url: "{{ railway_frontend_url }}/consultarProyectos"
+        method: POST
+        return_content: true
+        status_code: 200
+      register: integracion
+
+    - name: 8. Validar que el Frontend recibe datos reales desde el Backend
+      ansible.builtin.assert:
+        that:
+          - integracion.json is sequence
+          - integracion.json | length > 0
+        fail_msg: "El Frontend no obtuvo proyectos desde el Backend"
+        success_msg: "Integracion OK: el Frontend obtuvo {{ integracion.json | length }} proyecto(s) via Backend/MySQL"
+
+    # ----------------------------- Observabilidad -----------------------------
+    - name: 9. Verificar salud de Prometheus
+      ansible.builtin.uri:
+        url: "{{ railway_prometheus_url }}/-/healthy"
+        method: GET
+        status_code: 200
+
+    - name: 10. Consultar targets activos de Prometheus
+      ansible.builtin.uri:
+        url: "{{ railway_prometheus_url }}/api/v1/targets?state=active"
+        method: GET
+        return_content: true
+        status_code: 200
+      register: prom_targets
+
+    - name: 11. Validar que Prometheus scrapea Backend y Frontend (todos UP)
+      ansible.builtin.assert:
+        that:
+          - prom_targets.json.data.activeTargets | length >= 2
+          - prom_targets.json.data.activeTargets | rejectattr('health', 'equalto', 'up') | list | length == 0
+        fail_msg: "Hay targets de Prometheus caidos"
+        success_msg: "{{ prom_targets.json.data.activeTargets | length }} targets de Prometheus en estado UP"
+
+    - name: 12. Consultar reglas de alerta cargadas en Prometheus
+      ansible.builtin.uri:
+        url: "{{ railway_prometheus_url }}/api/v1/rules?type=alert"
+        method: GET
+        return_content: true
+        status_code: 200
+      register: prom_rules
+
+    - name: 13. Verificar salud de Grafana (base de datos interna OK)
+      ansible.builtin.uri:
+        url: "{{ railway_grafana_url }}/api/health"
+        method: GET
+        return_content: true
+        status_code: 200
+      register: grafana_health
+
+    # --------------------------- Calidad y CI/CD ------------------------------
+    - name: 14. Verificar estado de SonarQube
+      ansible.builtin.uri:
+        url: "{{ railway_sonarqube_url }}/api/system/status"
+        method: GET
+        return_content: true
+        status_code: 200
+      register: sonar_status
+
+    - name: 15. Validar que SonarQube este UP
+      ansible.builtin.assert:
+        that:
+          - sonar_status.json.status == "UP"
+        fail_msg: "SonarQube no esta UP (estado: {{ sonar_status.json.status }})"
+        success_msg: "SonarQube {{ sonar_status.json.version }} UP"
+
+    - name: 16. Verificar que Jenkins responde (pagina de login)
+      ansible.builtin.uri:
+        url: "{{ railway_jenkins_url }}/login"
+        method: GET
+        status_code: 200
+
+    # -------------------------------- Resumen ---------------------------------
+    - name: 17. Resumen de verificacion Cloud
       ansible.builtin.debug:
         msg:
-          - "Backend Health: {{ backend_health.json.status }}"
-          - "Frontend Health: {{ frontend_health.json.status }}"
-          - "HTTP /buscarProyectos: {{ proyectos_api.status }}"
-          - "HTTP /login: {{ login_page.status }}"
+          - "Backend Health: {{ backend_health.json.status }} | MySQL: {{ backend_health.json.components.db.status }}"
+          - "Frontend Health: {{ frontend_health.json.status }} | GET /login: HTTP {{ login_page.status }}"
+          - "API POST /buscarProyectos: HTTP {{ proyectos_api.status }}"
+          - "Integracion Front->Back->MySQL: {{ integracion.json | length }} proyecto(s)"
+          - "Prometheus: {{ prom_targets.json.data.activeTargets | length }} targets UP, {{ prom_rules.json.data.groups | map(attribute='rules') | flatten | length }} reglas de alerta"
+          - "Grafana: database {{ grafana_health.json.database }} (v{{ grafana_health.json.version }})"
+          - "SonarQube: {{ sonar_status.json.status }} (v{{ sonar_status.json.version }})"
+          - "Jenkins: login HTTP 200"

@@ -1,54 +1,65 @@
-variable "enable_railway_cloud" {
-  description = "Activar aprovisionamiento directo en Railway Cloud (requiere RAILWAY_TOKEN)"
-  type        = bool
-  default     = false
-}
-
+# ------------------------------------------------------------------------------
+# Railway (nube)
+# ------------------------------------------------------------------------------
 variable "railway_token" {
-  description = "Account/Team Token de Railway (https://railway.com/account/tokens)"
+  description = "Account/Workspace token de Railway (https://railway.com/account/tokens). Definir con $env:TF_VAR_railway_token; nunca en el repo."
   type        = string
-  default     = ""
   sensitive   = true
 }
 
 variable "railway_project_id" {
-  description = "ID de tu proyecto existente en Railway (donde ya tienes el servicio MySQL)"
+  description = "ID del proyecto de Railway (ingenious-solace). No es secreto."
   type        = string
-  default     = ""
+  default     = "4f5d54cb-3de0-4dd3-99e6-d09adad22445"
 }
 
 variable "railway_environment_id" {
-  description = "ID del environment (production) de tu proyecto en Railway"
+  description = "ID del entorno production del proyecto. No es secreto."
   type        = string
-  default     = ""
+  default     = "d5776eb7-2902-4995-ae04-2e3da3838e3b"
+}
+
+variable "railway_region" {
+  description = "Region de Railway donde corren los servicios"
+  type        = string
+  default     = "us-west2"
 }
 
 variable "github_repo" {
-  description = "Repositorio GitHub real del proyecto"
+  description = "Repositorio GitHub del proyecto (fuente de los servicios construidos desde Dockerfile)"
   type        = string
   default     = "Gestion-Proceso-Desarrollo-Software/admin-proyecto"
 }
 
-variable "prometheus_config_path" {
-  description = "Ruta absoluta al archivo prometheus.local.yml (config de Prometheus para Docker local)"
+variable "github_branch" {
+  description = "Rama que Railway despliega automaticamente (CD)"
   type        = string
-  default     = "c:/INGENIERIA_4_AGOSTO-DIC2026/ENRIQUE/UNIDAD I/admin-proyectos/monitoring/prometheus.local.yml"
+  default     = "main"
+}
+
+# ------------------------------------------------------------------------------
+# Stack local opcional (Prometheus + Grafana en Docker Desktop)
+# ------------------------------------------------------------------------------
+variable "enable_local_stack" {
+  description = "Crear tambien Prometheus + Grafana locales en Docker (requiere Docker Desktop encendido)"
+  type        = bool
+  default     = false
+}
+
+variable "prometheus_config_path" {
+  description = "Ruta absoluta a monitoring/prometheus.local.yml. Vacio = se calcula desde este directorio."
+  type        = string
+  default     = ""
 }
 
 variable "prometheus_alerts_path" {
-  description = "Ruta absoluta al archivo alerts.yml"
+  description = "Ruta absoluta a monitoring/alerts.yml. Vacio = se calcula desde este directorio."
   type        = string
-  default     = "c:/INGENIERIA_4_AGOSTO-DIC2026/ENRIQUE/UNIDAD I/admin-proyectos/monitoring/alerts.yml"
+  default     = ""
 }
 
 variable "grafana_admin_password" {
-  description = "Password de administrador para Grafana (definir en terraform.tfvars o TF_VAR_grafana_admin_password; nunca en el repo)"
-  type        = string
-  sensitive   = true
-}
-
-variable "sonar_db_password" {
-  description = "Password de PostgreSQL para sonar-db en Railway (definir en terraform.tfvars o TF_VAR_sonar_db_password)"
+  description = "Password de admin para el Grafana LOCAL (solo si enable_local_stack = true). Definir con $env:TF_VAR_grafana_admin_password."
   type        = string
   default     = ""
   sensitive   = true
