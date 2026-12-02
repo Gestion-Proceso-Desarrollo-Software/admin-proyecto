@@ -129,4 +129,24 @@ class ConsultasRepositoryTest {
 
         assertTrue(usuarios.findByCorreoPass("otro@cbtis.mx", "clave-ana").isEmpty());
     }
+
+    /** Regresion: con usuarios duplicados el login fallaba con NonUniqueResultException. */
+    @Test
+    void usuario_findByCorreoPass_conDuplicados_devuelveUnoSinError() {
+        guardarUsuario();
+        guardarUsuario();
+
+        Optional<Usuario> resultado = usuarios.findByCorreoPass("ana@cbtis.mx", "clave-ana");
+
+        assertTrue(resultado.isPresent());
+        assertEquals("Ana", resultado.get().getNombre());
+    }
+
+    @Test
+    void usuario_countByCorreo_cuentaSoloEseCorreo() {
+        guardarUsuario();
+
+        assertEquals(1, usuarios.countByCorreo("ana@cbtis.mx"));
+        assertEquals(0, usuarios.countByCorreo("otro@cbtis.mx"));
+    }
 }

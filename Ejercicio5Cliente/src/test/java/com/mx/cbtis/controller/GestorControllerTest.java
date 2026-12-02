@@ -9,6 +9,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
@@ -201,6 +202,23 @@ class GestorControllerTest {
                         .content("{\"correo_electronico\":\"x@cbtis.mx\",\"contrasena\":\"mal\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.nombre").value("000"));
+    }
+
+    /**
+     * Regresion (Railway 502): el frontend no debe reenviar las cabeceras de transporte
+     * del backend; si copia "Transfer-Encoding: chunked", el proxy de Railway descarta
+     * la respuesta.
+     */
+    @Test
+    void verificarLogin_noReenviaCabecerasDeTransporteDelBackend() throws Exception {
+        backend.expect(requestTo(API + "/getUsuarioLogin")).andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess(USUARIO, JSON).header("Transfer-Encoding", "chunked"));
+
+        mvc.perform(post("/verificarLogin").contentType(JSON)
+                        .content("{\"correo_electronico\":\"ana@cbtis.mx\",\"contrasena\":\"1234\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Transfer-Encoding"))
+                .andExpect(jsonPath("$.nombre").value("Ana"));
     }
 
     // ---------- 13: consultarUsuarios ----------

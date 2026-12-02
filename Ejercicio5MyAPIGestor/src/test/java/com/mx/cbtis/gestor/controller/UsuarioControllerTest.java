@@ -100,6 +100,17 @@ class UsuarioControllerTest extends BaseApiTest {
     }
 
     @Test
+    void addUsuario_correoYaRegistrado_noDuplicaYDevuelveCero() throws Exception {
+        guardar("Eva", "eva@cbtis.mx", "clave-eva");
+
+        postJson("/addUsuario", nuevo("Eva", "eva@cbtis.mx", "clave-eva"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("0"));
+
+        assertEquals(1, repo.count());
+    }
+
+    @Test
     void addUsuario_sinCuerpo_devuelve400() throws Exception {
         mvc.perform(post("/addUsuario").contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest());
